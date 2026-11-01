@@ -24,6 +24,7 @@ import { GBK_SUPPORTED } from './data/http.js';
 const pages = {
   board: qs('#page-board'),
   indices: qs('#page-indices'),
+  ndx: qs('#page-ndx'),
   analysis: qs('#page-analysis'),
   bonds: qs('#page-bonds'),
   nteam: qs('#page-nteam'),
@@ -32,7 +33,7 @@ const pages = {
   settings: qs('#page-settings'),
 };
 
-const TAB_NAMES = ['board', 'indices', 'analysis', 'bonds', 'nteam', 'hao', 'search', 'settings'];
+const TAB_NAMES = ['board', 'indices', 'ndx', 'analysis', 'bonds', 'nteam', 'hao', 'search', 'settings'];
 
 let currentTab = 'board';
 
@@ -115,7 +116,7 @@ const boot = () => {
       // 未加载的页面没有可重绘的内容，加载时会用当前主题新建，不必管
       const d = registry.detail;
       if (d && d.active) d.repaintTheme();
-      for (const name of ['indices', 'analysis', 'bonds']) {
+      for (const name of ['indices', 'ndx', 'analysis', 'bonds']) {
         const inst = registry[name];
         if (!inst) continue;
         if (typeof inst.repaintTheme === 'function') inst.repaintTheme();
@@ -154,6 +155,16 @@ const boot = () => {
         onOpen: id => router.go('/s/' + id),
       }),
       pull: ['#indices-list', '#indices-pull'],
+    },
+    ndx: {
+      load: () => import('./ui/ndx.js').then(m => m.Ndx),
+      make: C => new C({
+        bodyEl: qs('#ndx-body'),
+        statusEl: qs('#ndx-status'),
+        refreshBtn: qs('#ndx-refresh'),
+        onOpen: id => router.go('/s/' + id),
+      }),
+      pull: ['#ndx-body', '#ndx-pull'],
     },
     analysis: {
       load: () => import('./ui/analysis.js').then(m => m.Analysis),
@@ -331,6 +342,7 @@ const boot = () => {
   window.__app = {
     board, search, settings, router,
     get indices() { return registry.indices; },
+    get ndx() { return registry.ndx; },
     get analysis() { return registry.analysis; },
     get bonds() { return registry.bonds; },
     get nteam() { return registry.nteam; },

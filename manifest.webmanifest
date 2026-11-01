@@ -1,7 +1,7 @@
 {
   "name": "行情速览 · 自选股与ETF资金流",
   "short_name": "行情速览",
-  "description": "A股、美股指数、港股、COMEX黄金与ETF资金流的实时看板",
+  "description": "A股、美股指数、港股、纳指100 场内外溢价与 QDII 限额、COMEX黄金与ETF资金流的实时看板",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./index.html",
@@ -22,6 +22,11 @@
       "name": "指数行情",
       "short_name": "指数",
       "url": "./index.html#/indices"
+    },
+    {
+      "name": "纳指场内外",
+      "short_name": "纳指",
+      "url": "./index.html#/ndx"
     },
     {
       "name": "行情分析",

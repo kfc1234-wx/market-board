@@ -154,6 +154,9 @@ a { color: var(--accent); text-decoration: none; }
   align-items: flex-start;
   gap: 2px;
   min-width: 0;
+  /* 硬护栏：状态行是 nowrap 且没有省略号，一旦文案过长就会钻到右边「刷新」底下
+     （纳指页实测溢出到 454px，字被裁成半个）。裁在这里总比压住按钮好。 */
+  overflow: hidden;
 }
 .topbar__title h1 {
   position: relative;

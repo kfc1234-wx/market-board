@@ -408,6 +408,12 @@
   font-weight: 600;
   color: var(--text);
 }
+/* ETF 的溢价率：颜色走 .text-up/.text-down，这里只管字重与等宽 */
+.quote__div .div-prem {
+  font-family: var(--font-num);
+  font-weight: 600;
+  letter-spacing: -.01em;
+}
 
 /* 子 tab */
 .subtabs {
@@ -1103,6 +1109,13 @@
   .icard { min-height: 138px; padding: 11px 12px 0; }
   .icard__price { font-size: 22px; }
   .icard__spark { margin: 6px -12px 0; }
+
+  /* 看板 ETF 行：副行可用 182px，代码 35 +「净流入 -3901.16万」97 +「量 748.59万」63
+     根本放不下，中间那段会被压成「净流…」——最该看的数字反而看不见。
+     窄屏先保净流入，成交量让位（详情页仍有完整量能）。
+     省掉「量」前面那个「·」用 :has 选，否则会留一个孤零零的分隔点。 */
+  .row--etf .row__vol,
+  .row--etf .row__sep:has(+ .row__vol) { display: none; }
 }
 
 /* ================= 指数选择抽屉 ================= */
@@ -2914,6 +2927,9 @@
   font-weight: 600;
   color: var(--text);
   white-space: nowrap;
+  /* 数值比格子宽时宁可省略，也不能压到隔壁格子上 */
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .an-hero__num.is-muted { color: var(--text-3); }
 .an-hero__note {
@@ -2928,6 +2944,14 @@
   margin-top: var(--sp-3);
   font-size: 10.5px;
   color: var(--text-3);
+}
+/* 窄屏四格只剩 58px，「7642.27亿」要 68px，会压到隔壁的「1.09」上。
+   改成两列两行。必须写在 .an-hero__grid 之后，否则同权重被上面的四列覆盖。 */
+@media (max-width: 340px) {
+  .an-hero__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: var(--sp-3);
+  }
 }
 .an-dot { opacity: .5; }
 
@@ -2945,13 +2969,23 @@
   gap: var(--sp-2);
   margin-bottom: var(--sp-3);
 }
-.an-card__title { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--text); }
+.an-card__title {
+  margin: 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text);
+  /* 卡片标题右边还挂着角标，窄屏只剩一百多像素，
+     「历史上和今天最像的 60 天」会把「天」挤成孤字。交给浏览器自己分配。 */
+  text-wrap: pretty;
+}
 .an-card__hint { flex: none; font-size: var(--fs-xs); color: var(--text-3); }
 .an-card__note {
   margin: var(--sp-3) 0 0;
   font-size: 10.5px;
   line-height: 1.65;
   color: var(--text-2);
+  /* 窄屏容易剩一个字落单（「…之间」的「间」），交给浏览器重排 */
+  text-wrap: pretty;
 }
 
 /* 状态胶囊 */
@@ -3274,17 +3308,11 @@
 }
 @keyframes an-pulse { 0%, 100% { opacity: .5; } 50% { opacity: .9; } }
 
-/* 8 个 tab 的宽度取舍
+/* 底栏宽度取舍
  *
- * 375px 屏：可用宽 = 375 - 24（左右 margin）- 8（左右 padding）= 343px，
- * 8 等分后每格 42.9px。「行情分析」四个中文占 4em，所以字号必须 <= 10.7px。
- *
- * 原则是**不动图标**：图标是识别锚点，缩到 20px 在手机上会比文字先糊掉，
- * 手指也更容易点偏。所以只压文字字号，并把 tab 之间的 gap 归零、
- * 左右 padding 收到 4px，把这 14px 全让给格子宽度。
- * 大屏（>=412px）用 clamp 自动回到 10.5px，不必为小屏一直牺牲可读性。
- * 下限压到 8.5px 是给 320px 老机型留活路：那个宽度每格只有 35.75px，
- * 9.5px 下「行情分析」四个字要 38.3px，会真的被裁掉。
+ * 9 项之后底栏改为横向滚动，每项 min-width 62px，不再等分压缩。
+ * 图标是识别锚点，保持 22px 不缩；「行情分析」「好人好股」四字标签
+ * 是宽度瓶颈，所以字号定在 10.5px，选中态底色只裹图标、不碰邻格。
  */
 .tabbar { gap: 2px; padding: 5px; }
 .tabbar__item {
@@ -3297,3 +3325,834 @@
 .tabbar__item svg { width: 22px; height: 22px; }
 /* 药丸只裹图标，比格子窄一圈 */
 .tabbar__item::before { width: 46px; }
+
+
+/* ============================================================
+   纳指100 场内外（v1.41）
+   ------------------------------------------------------------
+   配色原则：溢价率不用红绿——红绿在本站已经被「涨跌」占用，
+   溢价是个风险指标，用紫色 --accent-3 做常规，>=10% 转琥珀，
+   >=15% 才转红并加「极高」小标。这样扫一眼能分出梯队，
+   又不会把 +13% 的溢价误读成「涨了 13%」。
+   ============================================================ */
+
+.ndxscroll {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px var(--gutter) calc(var(--sab) + 16px);
+}
+.ndxscroll > * { flex: 0 0 auto; }
+
+/* ---------- Hero ---------- */
+.nx-hero {
+  position: relative;
+  padding: 14px 15px 12px;
+  border-radius: var(--radius-lg);
+  background: var(--card-grad-3), var(--card-grad);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card), var(--hl);
+  overflow: hidden;
+}
+
+.nx-hero__eyebrow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 9.5px;
+  letter-spacing: .075em;
+  color: var(--text-3);
+  text-transform: uppercase;
+}
+.nx-hero__counts {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  font-family: var(--font-num);
+  letter-spacing: 0;
+  text-transform: none;
+  font-variant-numeric: tabular-nums;
+}
+.nx-hero__counts i { font-style: normal; opacity: .5; }
+
+.nx-hero__main {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+}
+.nx-hero__big { min-width: 0; }
+.nx-hero__side { text-align: right; flex: none; }
+
+.nx-hero__k {
+  display: block;
+  font-size: 10.5px;
+  color: var(--text-2);
+  letter-spacing: .01em;
+}
+.nx-hero__median {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--font-num);
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1.06;
+  letter-spacing: -.035em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.nx-hero__median.is-warm { color: var(--accent-3); }
+.nx-hero__median.is-high { color: var(--warn); }
+.nx-hero__median.is-discount { color: var(--tag-etf-fg); }
+
+.nx-hero__buy-v {
+  display: block;
+  margin-top: 1px;
+  font-family: var(--font-num);
+  font-size: 27px;
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.nx-hero__sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 9.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 场外状态构成：可买 / 暂停 / 封闭 */
+.nx-split {
+  display: flex;
+  gap: 1.5px;
+  height: 8px;
+  margin-top: 12px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: var(--bg-elev-2);
+}
+.nx-split__seg {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  transition: flex-grow .35s ease;
+}
+.nx-split__seg--buy { background: var(--accent); }
+.nx-split__seg--halt { background: var(--text-3); opacity: .5; }
+.nx-split__seg--closed { background: var(--warn); opacity: .75; }
+
+.nx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 11px;
+  margin-top: 7px;
+  font-size: 9.5px;
+  color: var(--text-3);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.nx-legend__item { display: inline-flex; align-items: center; gap: 4px; }
+.nx-legend__item::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: .8;
+}
+.nx-legend__item--buy { color: var(--accent); }
+.nx-legend__item--halt { color: var(--text-3); }
+.nx-legend__item--closed { color: var(--warn); }
+.nx-legend__item--pending { color: var(--text-3); }
+.nx-legend__item--pending:empty { display: none; }
+
+.nx-hero__read {
+  margin: 10px 0 0;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 10.5px;
+  line-height: 1.68;
+  color: var(--text-2);
+}
+.nx-hero__warn {
+  margin: 5px 0 0;
+  font-size: 9.5px;
+  line-height: 1.62;
+  color: var(--warn);
+  opacity: .92;
+}
+
+/* ---------- 通用卡片 ---------- */
+.nx-card {
+  border-radius: var(--radius-lg);
+  background: var(--card-grad);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-card), var(--hl);
+  overflow: hidden;
+}
+
+.nx-card__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px 0;
+}
+.nx-card__titlewrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.nx-card__title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 700;
+  letter-spacing: .01em;
+  color: var(--text);
+}
+.nx-card__sub {
+  font-size: 9.5px;
+  color: var(--text-3);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  /* 320 屏标题右侧还有排序按钮，副标题不能折行，宁可省略 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.nx-card__foot {
+  margin: 0;
+  padding: 10px 14px 12px;
+  font-size: 9px;
+  line-height: 1.65;
+  color: var(--text-3);
+  opacity: .86;
+}
+.nx-card__foot .nx-jump { margin-left: 4px; }
+.nx-jump {
+  border: 0;
+  background: var(--accent-weak);
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 9px;
+  color: var(--accent);
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-jump--up { flex: none; align-self: flex-start; margin-top: 1px; }
+.nx-jump:active { opacity: .6; }
+
+/* 排序 / 筛选 */
+.nx-sorts {
+  flex: none;
+  display: flex;
+  gap: 1px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--bg-elev-2);
+}
+.nx-sorts button {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 9.5px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-sorts button.is-on {
+  background: var(--bg-elev);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-soft);
+}
+
+.nx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 10px 14px 0;
+}
+.nx-chip {
+  flex: none;
+  border: 1px solid var(--line);
+  background: var(--bg-elev-2);
+  color: var(--text-2);
+  font-size: 10px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-chips__break { flex-basis: 100%; height: 0; }
+
+/* 误差周期切换：三个窗口共用一套状态，两张表同步 */
+/* 周期切换刻意做「轻」：同一张卡片里已经有排序分段和筛选 pill，
+   再来一组 pill 会让三种控件分不清谁管什么。这里只用文字 + 下划线，
+   选中靠颜色和加粗，层级低于上面两组。 */
+.nx-tespan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 0;
+}
+.nx-tespan__label {
+  font-size: 8.5px;
+  letter-spacing: .02em;
+  color: var(--text-3);
+  opacity: .8;
+  margin-right: 1px;
+}
+.nx-tespan__btn {
+  border: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 9.5px;
+  line-height: 1.4;
+  padding: 1px 0 2px;
+  border-bottom: 1.5px solid transparent;
+  border-radius: 0;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-tespan__btn.is-on {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom-color: var(--accent);
+}
+.nx-tespan__btn:active { opacity: .6; }
+.nx-tespan__asof {
+  margin-left: auto;
+  font-size: 8.5px;
+  color: var(--text-3);
+  opacity: .72;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nx-chips__label {
+  align-self: center;
+  font-size: 9px;
+  color: var(--text-3);
+  margin-right: 1px;
+}
+/* 「额度」组与「币种」组同处第二行，靠这道间距分开，不然两组会连成一句 */
+.nx-chips__label--sep { margin-left: 8px; }
+.nx-chip.is-on {
+  background: var(--accent-weak);
+  border-color: transparent;
+  color: var(--accent);
+  font-weight: 600;
+}
+.nx-chip:active { transform: scale(.97); }
+
+/* ---------- 场内列表 ---------- */
+.nx-etfhead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 84px;
+  gap: 6px;
+  padding: 10px 14px 6px;
+  font-size: 9px;
+  color: var(--text-3);
+}
+.nx-etfhead span:nth-child(2),
+.nx-etfhead span:nth-child(3) { text-align: right; }
+.nx-etfhead span:nth-child(3) { font-size: 8.5px; }
+
+.nx-etf-list { display: flex; flex-direction: column; }
+
+.nx-etf {
+  position: relative;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 62px 84px;
+  gap: 6px;
+  align-items: center;
+  padding: 9px 14px 11px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-etf:active { background: var(--bg-elev-2); }
+
+.nx-etf__main { min-width: 0; }
+.nx-etf__name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.nx-etf__nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-etf__sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.nx-etf__sub b {
+  font-family: var(--font-num);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.nx-etf__date { font-style: normal; opacity: .8; }
+.nx-etf__nav { font-weight: 600; }
+
+.nx-etf__mid { text-align: right; }
+.nx-etf__price {
+  display: block;
+  font-family: var(--font-num);
+  font-size: 13.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+  line-height: 1.25;
+}
+.nx-etf__pct {
+  display: block;
+  font-family: var(--font-num);
+  font-size: 9.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.nx-etf__amt {
+  display: block;
+  margin-top: 1px;
+  font-size: 8px;
+  line-height: 1.3;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.nx-etf__right { text-align: right; }
+.nx-etf__premline {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 3px;
+}
+.nx-etf__prem {
+  font-family: var(--font-num);
+  font-size: 15.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-3);
+}
+.nx-etf__prem.is-high { color: var(--warn); }
+.nx-etf__prem.is-hot { color: var(--up); }
+.nx-etf__prem.is-discount { color: var(--tag-etf-fg); }
+.nx-etf__plabel {
+  display: block;
+  margin-top: 1px;
+  font-size: 8px;
+  color: var(--text-3);
+}
+/* 净值挪到溢价下方：一行「净值 1.8472 10-29」比挤在副行里更不容易被截断 */
+.nx-etf__navline {
+  display: block;
+  margin-top: 2px;
+  font-size: 7.5px;
+  line-height: 1.3;
+  color: var(--text-3);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nx-etf__navline b {
+  font-family: var(--font-num);
+  font-weight: 600;
+  color: var(--text-2);
+}
+/* 年化跟踪误差：低优先级但必须常驻可见，放在净值下面一行 */
+.nx-etf__trk {
+  display: block;
+  margin-top: 1px;
+  font-size: 8px;
+  line-height: 1.25;
+  color: var(--text-2);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.nx-etf__badge {
+  font-style: normal;
+  font-size: 7.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+.nx-etf__badge.is-hot {
+  color: var(--up);
+  background: var(--up-bg);
+}
+.nx-etf__badge.is-discount {
+  color: var(--tag-etf-fg);
+  background: var(--tag-etf-bg);
+}
+.nx-etf__badge:empty { display: none; }
+
+/* 溢价条：同一张表里横向比长短，比只看数字快 */
+.nx-etf__bar {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.nx-etf__bar b {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 2px;
+  background: var(--accent-3);
+  opacity: .42;
+}
+.nx-etf__bar b.is-high { background: var(--warn); opacity: .52; }
+.nx-etf__bar b.is-hot { background: var(--up); opacity: .55; }
+.nx-etf__bar b.is-discount { background: var(--tag-etf-fg); opacity: .42; }
+
+/* 类型 / 场外状态小标 */
+.nx-tag {
+  flex: none;
+  font-style: normal;
+  font-size: 7.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 0 3px;
+  border-radius: 3px;
+  letter-spacing: .02em;
+}
+.nx-tag--etf { color: var(--tag-etf-fg); background: var(--tag-etf-bg); }
+.nx-tag--lof { color: var(--tag-idx-fg); background: var(--tag-idx-bg); }
+
+/* 场外状态放在副行首位：名字那一行已经要放 ETF/LOF 标，再塞一个标签
+   会把「纳指100ETF大成」这种长名字挤成省略号。 */
+.nx-etf__otc {
+  font-style: normal;
+  font-size: 9px;
+  white-space: nowrap;
+}
+.nx-etf__otc::before {
+  content: "";
+  display: inline-block;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  margin-right: 3px;
+  vertical-align: 1px;
+  opacity: .9;
+}
+.nx-etf__otc.is-buy { color: var(--accent); font-weight: 600; }
+.nx-etf__otc.is-halt { color: var(--text-3); }
+.nx-etf__otc.is-closed { color: var(--warn); }
+.nx-etf__otc.is-pending { color: var(--text-3); opacity: .8; }
+
+/* ---------- 场外列表 ---------- */
+.nx-otc-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 9px 14px 8px;
+  font-size: 9.5px;
+  color: var(--text-3);
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+.nx-otc-sum b {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+.nx-otc-sum b.nx-otc-sum__buy { color: var(--accent); }
+.nx-otc-sum em {
+  margin-left: auto;
+  font-style: normal;
+  color: var(--text-2);
+}
+
+.nx-otc-list { display: flex; flex-direction: column; }
+
+.nx-otc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px;
+  gap: 7px;
+  align-items: center;
+  padding: 9px 14px 10px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-otc:active { background: var(--bg-elev-2); }
+.nx-otc:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.nx-otc__main { min-width: 0; }
+.nx-otc__name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.nx-otc__nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nx-cls {
+  flex: none;
+  font-style: normal;
+  font-family: var(--font-num);
+  font-size: 8px;
+  font-weight: 700;
+  line-height: 1.5;
+  padding: 0 3px;
+  border-radius: 3px;
+  color: var(--text-2);
+  background: var(--bg-elev-2);
+  border: 1px solid var(--line);
+}
+.nx-cls--usd {
+  color: var(--tag-fx-fg);
+  background: var(--tag-fx-bg);
+  border-color: transparent;
+}
+.nx-otc__line {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.nx-otc__code {
+  font-family: var(--font-num);
+  font-weight: 600;
+  color: var(--text-2);
+  letter-spacing: .01em;
+}
+.nx-otc__sub { color: var(--text-3); }
+.nx-otc__ter {
+  font-family: var(--font-num);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.nx-otc__nav {
+  display: block;
+  margin-top: 2px;
+  font-size: 9px;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.nx-otc__nav b {
+  font-family: var(--font-num);
+  font-weight: 600;
+  color: var(--text-2);
+}
+.nx-otc__nav em {
+  font-style: normal;
+  font-family: var(--font-num);
+  font-weight: 600;
+  margin-left: 1px;
+}
+.nx-otc__nav em + em { color: var(--text-3); font-weight: 500; }
+
+.nx-otc__right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  text-align: right;
+}
+.nx-pill {
+  font-size: 8.5px;
+  line-height: 1.5;
+  padding: 0 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.nx-pill--buy { color: var(--accent); background: var(--accent-weak); font-weight: 600; }
+.nx-pill--halt { color: var(--text-3); background: var(--bg-elev-2); }
+.nx-pill--closed { color: var(--warn); background: var(--warn-bg); }
+.nx-pill--other { color: var(--text-3); background: var(--bg-elev-2); }
+.nx-pill--pending {
+  color: var(--text-3);
+  background: var(--bg-skel);
+  animation: nx-pulse 1.3s ease-in-out infinite;
+}
+
+.nx-otc__limit {
+  font-family: var(--font-num);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+}
+.nx-otc__limit.is-buy { color: var(--accent); }
+.nx-otc__limit.is-off { color: var(--text-3); font-weight: 600; font-size: 12px; }
+.nx-otc__limit.is-pending { color: var(--text-3); font-weight: 500; }
+/* 「额度未披露」：接口没给数，就别用强调色冒充一串额度。
+   不可点、不带下划线 —— 要查真实额度得去对应渠道的下单页，本页不外跳。 */
+.nx-otc__limit.is-unknown {
+  color: var(--text-3);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.nx-link {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-size: 8.5px;
+  font-family: var(--font-num);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-3);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--line-strong);
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-link:active { opacity: .6; }
+
+.nx-dot {
+  font-style: normal;
+  color: var(--text-3);
+  opacity: .65;
+  margin: 0 2px;
+}
+
+.nx-empty {
+  padding: 26px 14px 30px;
+  text-align: center;
+  border-top: 1px solid var(--line);
+}
+.nx-empty__t { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--text-2); }
+.nx-empty__s { margin: 0; font-size: 10px; color: var(--text-3); }
+
+@keyframes nx-pulse { 0%, 100% { opacity: .55; } 50% { opacity: .95; } }
+
+/* ---------- 口径说明 ---------- */
+.nx-note {
+  border-radius: var(--radius);
+  background: var(--card-grad);
+  border: 1px solid var(--line);
+  padding: 0 14px;
+}
+.nx-note summary {
+  padding: 11px 0;
+  font-size: 10.5px;
+  color: var(--text-2);
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.nx-note summary::-webkit-details-marker { display: none; }
+.nx-note summary::after {
+  content: "+";
+  float: right;
+  color: var(--text-3);
+  font-family: var(--font-num);
+}
+.nx-note[open] summary::after { content: "−"; }
+.nx-note[open] summary { border-bottom: 1px solid var(--line); }
+.nx-note p {
+  margin: 9px 0;
+  font-size: 9.5px;
+  line-height: 1.72;
+  color: var(--text-3);
+}
+.nx-note p:last-child { margin-bottom: 12px; }
+.nx-note b { color: var(--text-2); font-weight: 600; }
+
+/* 取数失败时的现场信息：只在失败时出现，成功会清空并重新隐藏 */
+.nx-note__diag {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 9px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  border: 1px solid var(--line);
+}
+.nx-note__diag[hidden] { display: none; }
+.nx-note__diagrow {
+  display: flex;
+  gap: 6px;
+  font-size: 9px;
+  line-height: 1.55;
+  color: var(--text-2);
+}
+.nx-note__diagrow b {
+  flex: none;
+  width: 62px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.nx-note__diagrow span {
+  min-width: 0;
+  word-break: break-word;
+}
+
+@media (max-width: 360px) {
+  .nx-etf,
+  .nx-etfhead { grid-template-columns: minmax(0, 1fr) 54px 78px; }
+  .nx-etf__plabel { display: none; }
+  .nx-etf__prem { font-size: 14.5px; }
+  .nx-etf__sub { font-size: 8.5px; }
+  .nx-otc__line { font-size: 8.5px; }
+  .nx-hero__median { font-size: 30px; }
+  .nx-hero__buy-v { font-size: 23px; }
+  .nx-otc { grid-template-columns: minmax(0, 1fr) 88px; }
+  .nx-otc__limit { font-size: 12.5px; }
+  .nx-otc-sum em { margin-left: 0; width: 100%; }
+}

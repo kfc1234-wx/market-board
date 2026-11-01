@@ -1,5 +1,5 @@
 /** 极简 hash 路由
- *  #/board | #/indices | #/nteam | #/search | #/settings | #/s/<id>
+ *  #/board | #/indices | #/ndx | #/analysis | #/bonds | #/nteam | #/hao | #/search | #/settings | #/s/<id>
  *  用 hash 而非 history：静态托管零配置，刷新不会 404
  */
 
@@ -10,7 +10,7 @@
  * 时漏改这一处，路由就把 #/analysis 当成未知页回退到自选，页面永远进不去。
  * 改成由 createRouter 的第二个参数注入，清单只留一处。
  */
-const FALLBACK_TABS = ['board', 'indices', 'bonds', 'nteam', 'hao', 'search', 'settings'];
+const FALLBACK_TABS = ['board', 'indices', 'ndx', 'analysis', 'bonds', 'nteam', 'hao', 'search', 'settings'];
 
 export function createRouter(onChange, tabs = FALLBACK_TABS) {
   const parse = () => {

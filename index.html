@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
 <meta name="theme-color" content="#0E0D12" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#F7F4F0" media="(prefers-color-scheme: light)">
-<meta name="description" content="A股 / 美股指数 / 港股 / COMEX黄金 / ETF资金流 / 中美国债收益率 实时看板">
+<meta name="description" content="A股 / 美股指数 / 港股 / 纳指100 场内外溢价与QDII限额 / COMEX黄金 / ETF资金流 / 中美国债收益率 实时看板">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="行情速览">
@@ -113,6 +113,21 @@
     </header>
     <div class="pull" id="indices-pull"><span class="pull__spinner"></span><span class="pull__text">下拉刷新</span></div>
     <div class="scroll idxscroll" id="indices-list"></div>
+  </section>
+
+  <!-- ======== 纳指100 场内外 ======== -->
+  <section class="page" id="page-ndx" data-page="ndx" hidden>
+    <header class="topbar">
+      <div class="topbar__title">
+        <h1>纳指场内外</h1>
+        <span class="topbar__status" id="ndx-status">连接中</span>
+      </div>
+      <div class="topbar__acts">
+        <button class="textbtn" id="ndx-refresh" type="button" aria-label="刷新场内外数据">刷新</button>
+      </div>
+    </header>
+    <div class="pull" id="ndx-pull"><span class="pull__spinner"></span><span class="pull__text">下拉刷新</span></div>
+    <div class="scroll ndxscroll" id="ndx-body"></div>
   </section>
 
   <!-- ======== 行情分析（相似历史日匹配） ======== -->
@@ -228,6 +243,14 @@
         <path d="M19.2 5.6l2.4 2.8-2.4 2.8-2.4-2.8z" fill="currentColor"/>
       </svg>
       <span>指数</span>
+    </button>
+    <button class="tabbar__item" data-tab="ndx" type="button">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.3" fill="none" stroke="currentColor" stroke-width="1.7"/>
+        <path d="M8.4 15.4V8.6l7.2 6.8V8.6" fill="none" stroke="currentColor"
+              stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <span>纳指</span>
     </button>
     <button class="tabbar__item" data-tab="analysis" type="button">
       <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">

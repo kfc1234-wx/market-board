@@ -282,7 +282,12 @@ export class NTeam {
 
   async refreshQuotes(force = false) {
     const ids = [...this.nodes.keys()];
-    if (!ids.length) return;
+    // 清单为空时以前直接 return，顶栏就一直停在 index.html 里写死的「连接中」——
+    // 明明没有任何请求在跑，界面却说在连。空清单要如实说。
+    if (!ids.length) {
+      this.setStatus('未添加标的');
+      return;
+    }
 
     // 资金量和报价同一批标的，顺手一起刷：一次批量 JSONP，不额外增加轮询压力。
     // 不 await，让它自己画完，别拖慢报价首屏。

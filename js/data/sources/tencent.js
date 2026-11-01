@@ -21,6 +21,9 @@ const F = {
   ask1: 19,                         // 卖一价起，同样 5 档
   time: 30, change: 31, pct: 32, high: 33, low: 34,
   amountWan: 37, turnover: 38, pe: 39, floatCap: 44, totalCap: 45,
+  // 场内基金专有：77 溢价率(%)、78 估算净值、81 最新单位净值
+  // （81 与基金公司披露值一致；LOF 的 78 可能为空，所以两个都留）
+  premium: 77, nav: 78, navAlt: 81,
 };
 
 const num = v => {
@@ -71,6 +74,11 @@ function parseStandard(body, id) {
 
   const totalCapYi = num(f[F.totalCap]);
 
+  // 场内基金的净值/溢价只在基金代码上出现，股票这几格是空串或别的指标；
+  // 统一成 null / 0，调用方据此判断「这只标的有没有净值口径」。
+  const navRaw = num(f[F.nav]) || num(f[F.navAlt]);
+  const premiumRaw = f[F.premium] === '' || f[F.premium] == null ? null : num(f[F.premium]);
+
   return {
     id,
     valid: true,
@@ -88,6 +96,9 @@ function parseStandard(body, id) {
     pe: num(f[F.pe]),
     floatCap: num(f[F.floatCap]),
     totalCap: totalCapYi ? totalCapYi * 1e8 : 0,
+    nav: navRaw,
+    navAlt: num(f[F.navAlt]),
+    premium: premiumRaw,
     time: f[F.time] || '',
     digits: digitsOf(priceStr, 2),
     suspended: price === 0,

@@ -179,9 +179,12 @@ export class Detail {
     this.depthEl = this.buildDepth();
 
     // 个股：加一条股息率(TTM) 信息行
+    // ETF：同一位置放溢价率——场内基金没有股息率口径，但有净值，溢价才是它自己的关键指标
     this.divEl = null;
     if (sym.kind === 'stock') {
       this.divEl = h('div.quote__div', { text: '股息率(TTM) --' });
+    } else if (sym.kind === 'etf') {
+      this.divEl = h('div.quote__div', { text: '溢价率 --' });
     }
 
     const quote = h('div.quote', {}, [
@@ -352,6 +355,40 @@ export class Detail {
     inner.className = q.inner > 0 ? 'text-down' : '';
   }
 
+  /**
+   * ETF：溢价率（腾讯 77 号字段，对应 IOPV）+ 估算净值
+   *
+   * 场内基金的价格可以长期偏离净值，溢价本身就是它的风险指标：
+   * 纳指这类 QDII 溢价 10%+ 时买进去，就算指数不动也可能先亏掉这 10%。
+   * 股票走股息率那一行，ETF 没有股息率口径，同一位置换成这个最合适。
+   *
+   * 接口没给 77（少数 LOF）时用「现价 ÷ 估算净值 − 1」兜底；
+   * 连净值都没有就老实写 --，不去猜。
+   */
+  paintPremium(q) {
+    if (!this.divEl) return;
+    const iopv = Number.isFinite(q.nav) && q.nav > 0 ? q.nav : null;
+    const unitNav = Number.isFinite(q.navAlt) && q.navAlt > 0 ? q.navAlt : null;
+    let pct = Number.isFinite(q.premium) ? q.premium : null;
+    const base = iopv || unitNav;
+    if (pct == null && base && q.price > 0) pct = (q.price / base - 1) * 100;
+
+    if (pct == null) {
+      this.divEl.textContent = '溢价率 --';
+      return;
+    }
+    clear(this.divEl);
+    this.divEl.appendChild(h('span', { text: '溢价率 ' }));
+    this.divEl.appendChild(h('span.div-prem ' + dirClass(pct), { text: fmtPct(pct) }));
+    if (base) {
+      const label = iopv ? '估算净值' : '单位净值';
+      // 净值本身是 3~4 位小数，跟着价格的 digits 走会把 4.0645 舍成 4.064；
+      // 这里按净值自己的精度显示，去掉多余的尾零
+      const navText = Number(base.toFixed(4)).toString();
+      this.divEl.appendChild(h('span', { text: ` · ${label} ${navText}` }));
+    }
+  }
+
   async loadQuote() {
     const ids = [this.id];
     const map = await getQuotes(ids, { maxAge: 0 });
@@ -359,7 +396,9 @@ export class Detail {
     if (!q) return;
     this.quote = q;
     this.paintQuote();
-    this.loadDividend(q);
+    // 股息率只对个股有意义：ETF 那一行放的是溢价率，指数根本没有这一行。
+    // 以前无条件调用，ETF 每次轮询都会被改回「股息率(TTM) --」，白打一次接口还把溢价行冲掉。
+    if (this.sym.kind === 'stock') this.loadDividend(q);
     if (this.period === 'trend' && this.chart instanceof TrendChart) {
       this.chart.patchLast(q.price);
     } else if (this.chart instanceof KlineChart) {
@@ -409,6 +448,8 @@ export class Detail {
   paintLive(q, digits) {
     this.paintVol(q);
     this.paintDepth(q, digits);
+    // 溢价是「此刻」的量，回看历史 K 线时也该跟着报价走，所以放这一组
+    if (this.sym.kind === 'etf') this.paintPremium(q);
     if (this.depthLiveEl) this.depthLiveEl.hidden = !this.hovering;
     if (this.volLabels?.length) {
       const names = this.hovering

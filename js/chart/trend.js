@@ -285,15 +285,22 @@ export class TrendChart {
       // 用 97 分位当满格，超出部分裁顶，整体量能分布才看得出来。
       const sorted = bucket.filter(d => d > 0).sort((a, b2) => a - b2);
       const clipMax = sorted.length ? sorted[Math.floor(sorted.length * 0.97)] || vmax : vmax;
-      const slotW = L.plotW / (bucket.length || 1);
-      const bw = Math.max(1, slotW * 0.68);
+
+      // 关键：柱子的横向单位必须和价格线共用 axisCount，不能用 bucket.length。
+      // 用 bucket.length 的话，盘中只走了半天的数据会被拉伸铺满整幅图，
+      // 于是「14:00 看图却能看到 14:30 的量柱」——柱子在时间上跑到了曲线前面。
+      const slotW = L.plotW / axisCount;
+      const groupW = slotW * step;
+      const bw = Math.max(1, groupW * 0.68);
 
       for (let i = 0; i < bucket.length; i++) {
         if (!bucket[i]) continue;
         const hh = Math.min(1, bucket[i] / clipMax) * (L.volH - 2);
         if (hh < 0.6) continue;
         b.fillStyle = withAlpha(dirs[i] ? pal.up : pal.down, 0.5);
-        b.fillRect(i * slotW + (slotW - bw) / 2, L.volTop + L.volH - hh, bw, hh);
+        // 桶中心对齐它所覆盖的那几个分时点，右端不出图
+        const cx = Math.min(L.plotW - bw / 2, (i * step + step / 2) * slotW);
+        b.fillRect(cx - bw / 2, L.volTop + L.volH - hh, bw, hh);
       }
     }
 
