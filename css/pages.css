@@ -3406,6 +3406,7 @@
 .nx-hero__median.is-warm { color: var(--accent-3); }
 .nx-hero__median.is-high { color: var(--warn); }
 .nx-hero__median.is-discount { color: var(--tag-etf-fg); }
+.nx-hero__median.is-tick { animation: nxTick .5s ease-out; }
 
 .nx-hero__buy-v {
   display: block;
@@ -3769,6 +3770,13 @@
 .nx-etf__prem.is-high { color: var(--warn); }
 .nx-etf__prem.is-hot { color: var(--up); }
 .nx-etf__prem.is-discount { color: var(--tag-etf-fg); }
+/* 这一轮数值真的变了才加 .is-tick：轻轻亮一下，比盯着等数字更容易看出「在动」 */
+@keyframes nxTick {
+  from { opacity: .2; }
+  to { opacity: 1; }
+}
+.nx-etf__prem.is-tick,
+.nx-etf__price.is-tick { animation: nxTick .5s ease-out; }
 .nx-etf__plabel {
   display: block;
   margin-top: 1px;

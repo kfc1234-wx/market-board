@@ -19,7 +19,7 @@
 import { h, clear } from '../util/dom.js';
 import { fmtPct, fmtPrice, fmtBig, shortDate, dirClass } from '../util/format.js';
 import { invalidate } from '../data/quotes.js';
-import { marketState, shortTime } from '../market/session.js';
+import { marketState, shortTime, quoteAgeMinutes, wallClock } from '../market/session.js';
 import { toast } from './toast.js';
 import {
   NDX_ETFS, NDX_OTC_ALL, NDX_OTC_SERIES, NDX_ALL_CODES,
@@ -28,9 +28,23 @@ import {
   getNdxQuotes, getFundInfos,
 } from '../data/ndx.js';
 
-/** 场内盘中 15 秒一轮；收盘后行情不再变，降到 5 分钟只做兜底 */
-const QUOTE_MS = 15 * 1000;
+/**
+ * 场内有报价时 5 秒一轮（和自选看板一致）；行情停了才退回 5 分钟兜底。
+ *
+ * 原来写的是 15 秒，用户反馈「溢价不实时更新」——盘口一秒能跳好几下，
+ * 15 秒的刷新在肉眼上就是「盯着看不动」。13 个代码合并成一次请求，
+ * 5 秒一轮和看板同频，不会额外打接口。
+ */
+const QUOTE_MS = 5 * 1000;
 const CLOSED_MS = 5 * 60 * 1000;
+/** 最新报价在这么久以内，就当作还在交易（覆盖集合竞价、尾盘延时成交） */
+const LIVE_MIN = 12;
+/**
+ * 集合竞价窗口（北京时间）：09:15–09:30、14:57–15:05。
+ * marketState 只认连续竞价时段，这两段会被判成「已收盘」，
+ * 但那会儿撮合价已经在跳，溢价也该跟着动。
+ */
+const AUCTION = [[555, 570], [897, 905]];
 
 /** 场外限额是日频数据，半小时查一次足够 */
 const INFO_MS = 30 * 60 * 1000;
@@ -191,6 +205,10 @@ export class Ndx {
 
     /** @type {Map<string, any>} 代码 → 场内行的可变节点 */
     this.etfNodes = new Map();
+    /** 上一轮的价格 / 溢价，用来判断「这一轮到底变没变」，变了才闪一下 */
+    this.prevTick = new Map();
+    /** 上一轮的中位溢价，同上 */
+    this.prevMedian = null;
     /** @type {Map<string, any>} 代码 → 场外行的可变节点 */
     this.otcNodes = new Map();
 
@@ -423,7 +441,7 @@ export class Ndx {
       }),
       h('p', {
         html: '<b>数据</b>：场内价格 / 净值来自腾讯行情；净值日期、申购状态、限额、起购来自天天基金。'
-          + '限额缓存 30 分钟，场内 15 秒轮询（收盘后 5 分钟）。'
+          + '限额缓存 30 分钟；场内 5 秒一轮（含集合竞价），报价停了才退到 5 分钟。'
           + '公开接口可能有延迟或中断，本页只做信息聚合，不构成投资建议。',
       }),
     ]);
@@ -577,13 +595,16 @@ export class Ndx {
 
   start() {
     this.active = true;
-    this.loadQuotes();
+    // 第一轮拉完再排下一轮：schedule() 要看「最新报价有多新」来决定 5 秒还是 5 分钟，
+    // 刚进页面还没数据时判断不出来，会误排成 5 分钟（集合竞价段尤其明显）。
+    this.loadQuotes().finally(() => {
+      if (this.active) this.schedule();
+    });
     if (!this.atI || Date.now() - this.atI > INFO_MS) this.loadInfos();
     else {
       this.paintOtc();
       this.paintHero();
     }
-    this.schedule();
   }
 
   stop() {
@@ -595,12 +616,33 @@ export class Ndx {
 
   schedule() {
     clearTimeout(this.timer);
-    const open = marketState('CN') === 'open';
     this.timer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.loadQuotes();
       this.schedule();
-    }, open ? QUOTE_MS : CLOSED_MS);
+    }, this.isLive() ? QUOTE_MS : CLOSED_MS);
+  }
+
+  /**
+   * 还在交易吗？
+   *
+   * 只看 marketState 会漏掉两个窗口：9:15–9:25 集合竞价（撮合价在跳，
+   * 但时段判断是 closed）、15:00 之后的收盘结算尾巴。所以补一条
+   * 「最新一条报价是不是新鲜的」——报价时间一直在走，就说明市场还活着。
+   * 注意溢价依赖的就是这一路报价，报价不新鲜时再快刷也没有新数。
+   */
+  isLive() {
+    if (marketState('CN') === 'open') return true;
+    // 集合竞价：时段判断说是收盘，但撮合价在动
+    const wc = wallClock('Asia/Shanghai');
+    if (wc.weekday >= 1 && wc.weekday <= 5
+      && AUCTION.some(([a, b]) => wc.minutes >= a && wc.minutes < b)) return true;
+
+    let newest = '';
+    for (const r of this.etfRows) if (r.time && r.time > newest) newest = r.time;
+    if (!newest) return false;
+    const age = quoteAgeMinutes(newest, 'CN');
+    return age != null && age > -2 && age < LIVE_MIN;
   }
 
   refreshNow() {
@@ -739,6 +781,16 @@ export class Ndx {
         trk,
       ]);
 
+      const priceEl = h('span.nx-etf__price', { text: row.ok ? fmtPrice(row.price, row.digits) : '--' });
+      const pctEl = h('span.nx-etf__pct', {
+        text: row.ok ? fmtPct(row.pct) : '--',
+        class: 'nx-etf__pct ' + dirClass(row.ok ? row.pct : NaN),
+      });
+      const amtEl = h('span.nx-etf__amt', { text: `成交 ${fmtBig(row.amount, row.amount >= 1e8 ? 1 : 0)}` });
+      nodes.price = priceEl;
+      nodes.pct = pctEl;
+      nodes.amt = amtEl;
+
       const btn = h('button.nx-etf', {
         type: 'button',
         dataset: { id: row.id },
@@ -746,14 +798,7 @@ export class Ndx {
         onclick: () => this.onOpen?.(row.id),
       }, [
         h('span.nx-etf__main', {}, [name, sub]),
-        h('span.nx-etf__mid', {}, [
-          h('span.nx-etf__price', { text: row.ok ? fmtPrice(row.price, row.digits) : '--' }),
-          h('span.nx-etf__pct', {
-            text: row.ok ? fmtPct(row.pct) : '--',
-            class: 'nx-etf__pct ' + dirClass(row.ok ? row.pct : NaN),
-          }),
-          h('span.nx-etf__amt', { text: `成交 ${fmtBig(row.amount, row.amount >= 1e8 ? 1 : 0)}` }),
-        ]),
+        h('span.nx-etf__mid', {}, [priceEl, pctEl, amtEl]),
         right,
         h('i.nx-etf__bar', {}, [bar]),
       ]);
@@ -782,9 +827,22 @@ export class Ndx {
     const high = p != null && p > 0 && p >= 10;
     const hot = p != null && p > 0 && p >= 15;
 
-    nodes.prem.textContent = p != null ? fmtPct(p, 2) : '--';
+    const premTxt = p != null ? fmtPct(p, 2) : '--';
+    const priceTxt = row.ok ? fmtPrice(row.price, row.digits) : '--';
+    // 只有真变了才闪：一眼就能看出这一轮到底有没有新数，
+    // 也免得「没变」被误当成「没刷新」。注意要放在 className 赋值之后，
+    // 否则下面重写 className 时会把 is-tick 抹掉。
+    const prev = this.prevTick.get(row.code);
+    const premMoved = !!prev && prev.prem !== premTxt;
+    const priceMoved = !!prev && prev.price !== priceTxt;
+    this.prevTick.set(row.code, { prem: premTxt, price: priceTxt });
+
+    nodes.prem.textContent = premTxt;
+    if (nodes.price) nodes.price.textContent = priceTxt;
     nodes.prem.className = 'nx-etf__prem'
-      + (hot ? ' is-hot' : high ? ' is-high' : discount ? ' is-discount' : '');
+      + (hot ? ' is-hot' : high ? ' is-high' : discount ? ' is-discount' : '')
+      + (premMoved ? ' is-tick' : '');
+    if (nodes.price && priceMoved) nodes.price.classList.add('is-tick');
 
     nodes.badge.textContent = hot ? '极高' : high ? '高' : (discount && p <= -3 ? '折价' : '');
     nodes.badge.className = 'nx-etf__badge'
@@ -1143,12 +1201,18 @@ export class Ndx {
       this.heroMedian.textContent = '--';
       this.heroMedian.className = 'nx-hero__median';
       this.heroMedianSub.textContent = '等待场内报价';
+      this.prevMedian = null;
     } else {
+      const moved = this.prevMedian != null && Math.abs(this.prevMedian - mid) > 1e-9;
+      this.prevMedian = mid;
       this.heroMedian.textContent = fmtPct(mid);
       this.heroMedian.className = 'nx-hero__median'
         + (mid > 0 && mid >= 10 ? ' is-high'
           : mid > 0 && mid >= 5 ? ' is-warm'
             : mid < 0 ? ' is-discount' : '');
+      // 中位数是「13 只里中间那个」，只有一半以上的行换了它才会动——
+      // 不动不代表没刷新。真变了才闪一下。
+      if (moved) this.heroMedian.classList.add('is-tick');
       this.heroMedianSub.textContent = top
         ? `最高 ${fmtPct(top.premium)} · ${top.name}`
         : `共 ${valid.length} 只有效`;
