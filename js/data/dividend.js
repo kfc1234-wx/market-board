@@ -4,17 +4,22 @@
  * 数据源：东方财富 datacenter 的「分红送配」报表 RPT_SHAREBONUS_DET，
  * 响应头 Access-Control-Allow-Origin: *，浏览器直连。
  *
- * 口径（与东财 F10「分红融资」页一致）：
- *   股息率(TTM) = 最近 12 个月内「已实施」分红的每股累计派现 ÷ 当前股价
+ * 口径（与雪球 / 东财的「股息率 TTM」一致）：
+ *   先按**报告期**取 TTM —— 找到该股最后一期已实施分红，再合并它往前
+ *   12 个月内的各期，最后 ÷ 当前股价。
  * 每股派现 = Σ(PRETAX_BONUS_RMB / 10)，PRETAX_BONUS_RMB 是「每 10 股派现金额（含税）」。
  * 送股 / 转增不产生现金，不计入（BONUS_IT_RATIO / IT_RATIO 忽略）。
+ *
+ * 为什么不能按「除权日近 365 天」简单相加：银行改中期 + 年度两次派现后，
+ * 12 个月里会落下 3 次（2025 中报、2025 年报、2026 中报），
+ * 农业银行会被算成 5.06%，而全市场口径是 3.46%（0.13 + 0.1297，不含 2025 中报）。
  *
  * 两个出口：
  *   getDividend(id)        单只，详情页用
  *   getDividends(ids)      批量，区间明细页一次要几十只，逐只请求会把网络打满
  *
- * 批量走 datacenter 的 `in (...)` 过滤语法，实测 80 只 / 12 个月窗口
- * 一次 16.8KB、130ms 就能全部取回，比 48 次单只请求快两个数量级。
+ * 批量走 datacenter 的 `in (...)` 过滤语法，实测 40 只 / 2 年窗口
+ * 一次 20KB 上下、200ms 内就能全部取回，比逐只请求快一个数量级。
  *
  * 缓存只存「与股价无关」的每股派现 / 笔数 / 最新除权日，
  * 收益率在读取时用调用方给的现价现算——否则缓存里会冻结上一次的价格，
@@ -25,8 +30,14 @@ import { getJSON } from './http.js';
 
 const API = 'https://datacenter.eastmoney.com/securities/api/data/v1/get';
 const TTL = 60 * 60 * 1000; // 股息数据日频，缓存 1 小时
-const WINDOW = 365 * 24 * 3600 * 1000; // TTM 窗口
-const CHUNK = 60; // 单次批量最多 60 只，URL 长度可控
+/**
+ * 取数窗口：报表到派现之间常隔几个月（年报 3 月披露、6~7 月才除权），
+ * 要按「报告期」算 TTM 就得多要一年历史，否则最新一期的上一期拿不到。
+ */
+const FETCH_WINDOW = 730 * 24 * 3600 * 1000;
+/** 兜底：极少数记录缺 REPORT_DATE，退回「除权日近 12 个月」判断 */
+const EX_WINDOW = 365 * 24 * 3600 * 1000;
+const CHUNK = 40; // 2 年窗口下每只约 4~8 条，40×8 仍在 pageSize 500 以内
 
 /** @type {Map<string, {t:number, dps:number, count:number, date:string} | {t:number, none:true}>} */
 const cache = new Map();
@@ -37,6 +48,13 @@ const isA = id => /^(sh|sz|bj)\d{6}$/.test(id);
 function dateStr(ts) {
   const d = new Date(ts);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** 'YYYY-MM-DD' 往前推一年。报告期都是月末，直接减年不会有月末溢出问题 */
+function yearBefore(s) {
+  const [y, m, d] = String(s).split('-');
+  const yy = Number(y) - 1;
+  return Number.isFinite(yy) ? `${yy}-${m}-${d}` : '';
 }
 
 /** 缓存命中项 → 对外的 {yield, dps, count, date}；无分红返回 null */
@@ -57,13 +75,13 @@ function materialize(hit, price) {
  * 当成「这只票不分红」钉死在缓存里）
  */
 async function fetchChunk(codes) {
-  const cutoff = dateStr(Date.now() - WINDOW);
+  const cutoff = dateStr(Date.now() - FETCH_WINDOW);
   const inList = codes.map(c => `"${c}"`).join(',');
   // 两个条件并置：东财的 filter 语法是相邻括号做 AND
   const filter = `(SECURITY_CODE in (${inList}))(EX_DIVIDEND_DATE>='${cutoff}')`;
 
   const url = `${API}?reportName=RPT_SHAREBONUS_DET`
-    + '&columns=SECURITY_CODE,EX_DIVIDEND_DATE,PRETAX_BONUS_RMB,ASSIGN_PROGRESS'
+    + '&columns=SECURITY_CODE,EX_DIVIDEND_DATE,PRETAX_BONUS_RMB,ASSIGN_PROGRESS,REPORT_DATE'
     + '&pageNumber=1&pageSize=500&sortColumns=EX_DIVIDEND_DATE&sortTypes=-1'
     + `&filter=${encodeURIComponent(filter)}`;
 
@@ -72,8 +90,9 @@ async function fetchChunk(codes) {
     const rows = json?.result?.data;
     if (!Array.isArray(rows)) return null;
 
-    const cutoffTs = Date.now() - WINDOW;
-    const out = new Map();
+    const exCutoff = Date.now() - EX_WINDOW;
+    /** @type {Map<string, Array<{report:string, ex:string, dps:number}>>} */
+    const byCode = new Map();
 
     for (const r of rows) {
       // 只认「实施分配」；「预案」「股东大会通过」等尚未落地的现金不能算
@@ -82,21 +101,50 @@ async function fetchChunk(codes) {
       const bonus10 = Number(r.PRETAX_BONUS_RMB);
       if (!Number.isFinite(bonus10) || bonus10 <= 0) continue;
 
-      const exDate = String(r.EX_DIVIDEND_DATE || '').slice(0, 10);
-      if (!exDate) continue;
-      // 服务端已按除权日过滤过，这里再挡一次：万一过滤条件失效，
-      // 也不会把三年前的分红算进 TTM
-      const t = new Date(exDate.replace(/-/g, '/')).getTime();
-      if (Number.isFinite(t) && t < cutoffTs) continue;
-
       const code = String(r.SECURITY_CODE || '');
-      if (!code) continue;
+      const ex = String(r.EX_DIVIDEND_DATE || '').slice(0, 10);
+      if (!code || !ex) continue;
 
-      const cur = out.get(code) || { dps: 0, count: 0, date: '' };
-      cur.dps += bonus10 / 10;
-      cur.count += 1;
-      if (exDate > cur.date) cur.date = exDate;
-      out.set(code, cur);
+      const list = byCode.get(code) || [];
+      list.push({
+        report: String(r.REPORT_DATE || '').slice(0, 10),
+        ex,
+        dps: bonus10 / 10,
+      });
+      byCode.set(code, list);
+    }
+
+    const out = new Map();
+    for (const [code, list] of byCode) {
+      // TTM 按「报告期」合并：定位最新一期，再把它往前 12 个月内的各期加总。
+      // （不能按除权日 365 天全加——银行中期+年度一年派三次的时候会多算一期，
+      //  农业银行会从 3.46% 被算成 5.06%）
+      const reports = list.map(x => x.report).filter(Boolean).sort();
+      const latest = reports[reports.length - 1];
+
+      // 最新一期报告都超过 15 个月还没派现 → 这家近一年其实没分红，
+      // 别拿两年半前的旧派现撑出一个股息率
+      if (latest) {
+        const ageDays = (Date.now() - new Date(latest.replace(/-/g, '/')).getTime()) / 86400000;
+        if (!Number.isFinite(ageDays) || ageDays > 460) continue;
+      }
+
+      const start = latest ? yearBefore(latest) : '';
+
+      let dps = 0;
+      let count = 0;
+      let date = '';
+      for (const it of list) {
+        const keep = (start && it.report)
+          ? it.report > start
+          : new Date(it.ex.replace(/-/g, '/')).getTime() >= exCutoff;
+        if (!keep) continue;
+        dps += it.dps;
+        count += 1;
+        if (it.ex > date) date = it.ex;
+      }
+      if (!count) continue;
+      out.set(code, { dps, count, date });
     }
     return out;
   } catch {

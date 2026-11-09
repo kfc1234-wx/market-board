@@ -367,11 +367,16 @@ export class Detail {
    */
   paintPremium(q) {
     if (!this.divEl) return;
-    const iopv = Number.isFinite(q.nav) && q.nav > 0 ? q.nav : null;
+    // 口径必须和「纳指场内外」列表的场内行完全一致：现价 ÷ 单位净值 − 1。
+    // 腾讯的 77 号「溢价率」是对**估算净值（78）**算的，而列表用的是**单位净值（81）**，
+    // QDII 这两格差一点点，就会出现「列表 +18.21% / 详情 +18.26%」两套数。
+    // 所以这里也自己算，81 缺失才退回 78，两个都没有才用 77。
     const unitNav = Number.isFinite(q.navAlt) && q.navAlt > 0 ? q.navAlt : null;
-    let pct = Number.isFinite(q.premium) ? q.premium : null;
-    const base = iopv || unitNav;
-    if (pct == null && base && q.price > 0) pct = (q.price / base - 1) * 100;
+    const iopv = Number.isFinite(q.nav) && q.nav > 0 ? q.nav : null;
+    const base = unitNav || iopv;
+    let pct = null;
+    if (base && q.price > 0) pct = (q.price / base - 1) * 100;
+    else if (Number.isFinite(q.premium)) pct = q.premium;
 
     if (pct == null) {
       this.divEl.textContent = '溢价率 --';
@@ -381,11 +386,10 @@ export class Detail {
     this.divEl.appendChild(h('span', { text: '溢价率 ' }));
     this.divEl.appendChild(h('span.div-prem ' + dirClass(pct), { text: fmtPct(pct) }));
     if (base) {
-      const label = iopv ? '估算净值' : '单位净值';
-      // 净值本身是 3~4 位小数，跟着价格的 digits 走会把 4.0645 舍成 4.064；
-      // 这里按净值自己的精度显示，去掉多余的尾零
-      const navText = Number(base.toFixed(4)).toString();
-      this.divEl.appendChild(h('span', { text: ` · ${label} ${navText}` }));
+      const label = unitNav ? '单位净值' : '估算净值';
+      // 和纳指页列表的净值列一样固定 4 位小数：同一个数在两处显示成
+      // 「1.8720 / 1.872」会让人以为是两个值
+      this.divEl.appendChild(h('span', { text: ` · ${label} ${base.toFixed(4)}` }));
     }
   }
 
@@ -434,7 +438,11 @@ export class Detail {
       this.divEl.appendChild(h('span.div-yield', { text: '--' }));
     }
     if (Number.isFinite(div.dps)) {
-      this.divEl.appendChild(h('span', { text: ` · 每股派现 ${div.dps.toFixed(2)}元` }));
+      // 带上「几次派现」：银行改中期+年度后，12 个月里可能落了 3 次，
+      // 算出来会比「上一年度分红 ÷ 股价」高一截。写清次数，用户就能
+      // 对上别处看到的数字，而不是以为算错了。
+      const times = div.count ? `${div.count} 次派现 ` : '每股派现 ';
+      this.divEl.appendChild(h('span', { text: ` · ${times}${div.dps.toFixed(2)}元` }));
     }
   }
 

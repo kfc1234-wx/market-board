@@ -1099,7 +1099,7 @@ export class Ndx {
 
     if (nodes.link) {
       const etf = this.etfRows.find(e => e.code === row.series.etf);
-      const p = etf && Number.isFinite(etf.premium) ? ` ${fmtPct(etf.premium, 1)}` : '';
+      const p = etf && Number.isFinite(etf.premium) ? ` ${fmtPct(etf.premium, 2)}` : '';
       nodes.link.textContent = `↔ ${row.series.etf}${p}`;
     }
   }
@@ -1137,7 +1137,7 @@ export class Ndx {
     for (const nodes of this.otcNodes.values()) {
       if (!nodes.link) continue;
       const etf = this.etfRows.find(e => e.code === nodes.row.series.etf);
-      const p = etf && Number.isFinite(etf.premium) ? ` ${fmtPct(etf.premium, 1)}` : '';
+      const p = etf && Number.isFinite(etf.premium) ? ` ${fmtPct(etf.premium, 2)}` : '';
       nodes.link.textContent = `↔ ${nodes.row.series.etf}${p}`;
     }
   }

@@ -14,7 +14,7 @@
 // 免得又出现「界面上写着 v1.21、实际跑着 v1.28」这种对不上的情况。
 // importScripts 是同步的，必须在顶层直接调用；它拿不到时退回内置值，
 // 宁可版本号旧一点，也不能让 SW 因为一个 404 装不上。
-let VERSION = 'v1.43.5';
+let VERSION = 'v1.43.7';
 try {
   importScripts('./version.js');
   if (self.__APP_CACHE__) VERSION = self.__APP_CACHE__;
