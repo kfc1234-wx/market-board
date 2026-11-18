@@ -1,7 +1,7 @@
 /**
  * 好人好股页
  *
- * 结构照搬国家队页的「全 A 涨跌分布」，但统计对象换成本地名单里的 80 只票：
+ * 结构照搬国家队页的「全 A 涨跌分布」，但统计对象换成本地名单里的 120 只票：
  * 顶部涨/平/跌比例带 + 五对左右对称档位（绿左红右）。
  * 差别是每一档都能点——点进去是该档位内的名单明细，这是「全 A 分布」做不到的，
  * 因为那 5000 多只票没有一份可跳转的清单。
@@ -17,7 +17,7 @@ import { getQuotes, invalidate } from '../data/quotes.js';
 import { getDividends } from '../data/dividend.js';
 import { HAO_LIST } from '../data/hao.js';
 
-/** 报价 15s 一轮；80 只分两批请求，一轮约 2.6s */
+/** 报价 15s 一轮；120 只分三批请求，一轮约 3s */
 const REFRESH_MS = 15 * 1000;
 
 /** 股息率取数失败后的冷却：别让 15s 轮询把同一个坏请求打成死循环 */
@@ -171,9 +171,11 @@ export class Hao {
       ]),
     ]));
 
+    const nCore = HAO_LIST.filter(x => x.group === '核心收息').length;
     this.noteEl = h('p.hs__note', {
-      text: '名单来自本地表格（A股主板高股息蓝筹100只，核心收息 77 + 成长龙头 23），共 '
-        + `${HAO_LIST.length} 只。涨跌停按主板 ±10% 口径，|涨跌幅| ≥ 9.8% 计入。`,
+      text: '名单来自本地表格（A股主板高股息蓝筹），共 '
+        + `${HAO_LIST.length} 只，核心收息 ${nCore} + 成长龙头 ${HAO_LIST.length - nCore}。`
+        + '涨跌停按主板 ±10% 口径，|涨跌幅| ≥ 9.8% 计入。',
     });
     this.listEl.appendChild(this.noteEl);
   }
@@ -312,7 +314,7 @@ export class Hao {
       if (k && counts[k] !== undefined) counts[k] += 1;
     }
 
-    // 条宽：80 只的档位差距不像全 A 那样跨数量级，但 0~3% 常是几十只、
+    // 条宽：120 只的档位差距不像全 A 那样跨数量级，但 0~3% 常是几十只、
     // 涨跌停只有 1~2 只，仍用开方压缩 + 4px 保底，让小档位看得见
     const max = Math.max(...Object.values(counts), 1);
     const width = n => n <= 0 ? '0' : `${Math.min(100, Math.max(4, Math.sqrt(n / max) * 100))}%`;
@@ -367,8 +369,8 @@ export class Hao {
 
   start() {
     this.active = true;
-    // 冷启要批量取 100 只报价（实测约 3s），期间必须说清在取什么；
-    // 已有数据时不要覆盖上次的「100/100 只有效」，否则每次进页都闪一下
+    // 冷启要批量取 120 只报价（实测约 3s），期间必须说清在取什么；
+    // 已有数据时不要覆盖上次的「120/120 只有效」，否则每次进页都闪一下
     if (!this.at) this.setStatus(`正在取 ${HAO_LIST.length} 只报价…`);
     this.load();
     this.schedule();

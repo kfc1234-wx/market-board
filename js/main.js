@@ -25,7 +25,6 @@ const pages = {
   board: qs('#page-board'),
   indices: qs('#page-indices'),
   ndx: qs('#page-ndx'),
-  analysis: qs('#page-analysis'),
   bonds: qs('#page-bonds'),
   nteam: qs('#page-nteam'),
   hao: qs('#page-hao'),
@@ -33,7 +32,7 @@ const pages = {
   settings: qs('#page-settings'),
 };
 
-const TAB_NAMES = ['board', 'indices', 'ndx', 'analysis', 'bonds', 'nteam', 'hao', 'search', 'settings'];
+const TAB_NAMES = ['board', 'indices', 'ndx', 'bonds', 'nteam', 'hao', 'search', 'settings'];
 
 let currentTab = 'board';
 
@@ -116,7 +115,7 @@ const boot = () => {
       // 未加载的页面没有可重绘的内容，加载时会用当前主题新建，不必管
       const d = registry.detail;
       if (d && d.active) d.repaintTheme();
-      for (const name of ['indices', 'ndx', 'analysis', 'bonds']) {
+      for (const name of ['indices', 'ndx', 'bonds']) {
         const inst = registry[name];
         if (!inst) continue;
         if (typeof inst.repaintTheme === 'function') inst.repaintTheme();
@@ -165,14 +164,6 @@ const boot = () => {
         onOpen: id => router.go('/s/' + id),
       }),
       pull: ['#ndx-body', '#ndx-pull'],
-    },
-    analysis: {
-      load: () => import('./ui/analysis.js').then(m => m.Analysis),
-      make: C => new C({
-        bodyEl: qs('#analysis-body'),
-        statusEl: qs('#analysis-status'),
-      }),
-      pull: ['#analysis-body', '#analysis-pull'],
     },
     bonds: {
       load: () => import('./ui/bonds.js').then(m => m.Bonds),
@@ -337,13 +328,12 @@ const boot = () => {
   /**
    * 调试入口。
    * 懒加载之后页面实例可能是 undefined，用 getter 让原有写法
-   * （__app.analysis.data 之类）在页面已打开时照旧可用。
+   * （__app.ndx.data 之类）在页面已打开时照旧可用。
    */
   window.__app = {
     board, search, settings, router,
     get indices() { return registry.indices; },
     get ndx() { return registry.ndx; },
-    get analysis() { return registry.analysis; },
     get bonds() { return registry.bonds; },
     get nteam() { return registry.nteam; },
     get hao() { return registry.hao; },

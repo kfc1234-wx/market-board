@@ -27,11 +27,6 @@
       "name": "纳指场内外",
       "short_name": "纳指",
       "url": "./index.html#/ndx"
-    },
-    {
-      "name": "行情分析",
-      "short_name": "分析",
-      "url": "./index.html#/analysis"
     }
   ],
   "icons": [
