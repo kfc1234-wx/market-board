@@ -56,6 +56,7 @@ export class NTeam {
     this.editing = false;
     this.timer = 0;
     this.flowLoading = false;
+    this._flowPending = null;
     this.flowTimer = 0;
 
     /** 底部全 A 涨跌分布卡片（跨 rerender 复用同一个节点，避免重复建 DOM） */
@@ -64,6 +65,7 @@ export class NTeam {
     /** id → 完整日线数组（升序）| null，null 表示该标的取不到日线 */
     this.kbars = new Map();
     this.kLoading = false;
+    this._kPending = null;
     /** 汇总比照页的重绘合并到一帧，避免连续多只标的加载完就重建十几次列表 */
     this.sumRaf = 0;
     /** 汇总比照二级页（懒建，第一次点汇总格才创建） */
@@ -103,9 +105,9 @@ export class NTeam {
 
   refreshNow() {
     invalidate();
-    this.flows.clear();
+    if (!this.flowLoading) this.flows.clear();
     this.liveFlow.clear();
-    this.kbars.clear();
+    if (!this.kLoading) this.kbars.clear();
     this.rerender();
     this.dist?.load(true);
     return Promise.all([
@@ -446,19 +448,24 @@ export class NTeam {
    * 只留最近 5 根的话，10 日 / 30 日窗口就没得算。
    */
   async loadKlines(force = false) {
-    if (this.kLoading) return;
+    if (this.kLoading) {
+      this._kPending = { force: !!(this._kPending?.force || force) };
+      return;
+    }
     const queue = getNTeam().slice();
     if (!queue.length) return;
     this.kLoading = true;
     // 并发 3 路：腾讯日线一次只能取一只，串行太慢、全并发又容易被限速
     const worker = async () => {
       while (queue.length) {
-        if (!this.active && !force) return;
+        if (!this.active) return;
         const it = queue.shift();
         try {
           const bars = await getKline(it.id, 'day');
+          if (!this.active) return;
           this.kbars.set(it.id, Array.isArray(bars) && bars.length ? bars : null);
         } catch {
+          if (!this.active) return;
           this.kbars.set(it.id, null);   // 停牌 / 无日线：比照页里显示 --
         }
         this.paintSum();
@@ -469,6 +476,9 @@ export class NTeam {
     } finally {
       this.kLoading = false;
       this.paintSum();
+      const pend = this._kPending;
+      this._kPending = null;
+      if (pend && this.active) this.loadKlines(pend.force);
     }
   }
 
@@ -576,7 +586,10 @@ export class NTeam {
   /* ---------------- 资金流 ---------------- */
 
   async loadFlows(force = false) {
-    if (this.flowLoading) return;
+    if (this.flowLoading) {
+      this._flowPending = { force: !!(this._flowPending?.force || force) };
+      return;
+    }
     // 原来是只看 ETF（行内「净流入」只给 ETF 显示），现在股票也要：
     // 资金量比照页要横着比，只有 ETF 就没得比了。同一条接口股票照样支持。
     const items = getNTeam();
@@ -584,8 +597,9 @@ export class NTeam {
     this.flowLoading = true;
     try {
       for (const it of items) {
-        if (!this.active && !force) break;
+        if (!this.active) break;
         const res = await getFlow(it.id, force ? { force: true } : undefined);
+        if (!this.active) break;
         this.flows.set(it.id, res);
         this.paint();
         this.paintSummary();
@@ -595,6 +609,9 @@ export class NTeam {
     } finally {
       this.flowLoading = false;
       this.paintSum();
+      const pend = this._flowPending;
+      this._flowPending = null;
+      if (pend && this.active) this.loadFlows(pend.force);
     }
   }
 
@@ -603,6 +620,7 @@ export class NTeam {
     this.flowTimer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.loadFlows(false);
+      if (!this.active) return;
       this.scheduleFlowRefresh();
     }, 95_000);
   }
@@ -612,6 +630,7 @@ export class NTeam {
     this.timer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.refreshQuotes(false);
+      if (!this.active) return;
       this.scheduleQuotes();
     }, QUOTE_MS);
   }
@@ -632,6 +651,7 @@ export class NTeam {
     this.stop();
     if (this.sumRaf) cancelAnimationFrame(this.sumRaf);
     this.sumPanel?.destroy();
+    this.dist?.destroy?.();
     document.removeEventListener('visibilitychange', this.onVisible);
     this.unsubStore?.();
   }

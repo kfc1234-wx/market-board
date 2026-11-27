@@ -61,10 +61,13 @@ export function snackbar(cfg) {
   el.appendChild(h('span.snack__text', { text: cfg.text }));
 
   if (cfg.actionLabel) {
+    let acted = false;
     el.appendChild(h('button.snack__btn', {
       type: 'button',
       text: cfg.actionLabel,
       onclick: () => {
+        if (acted) return;
+        acted = true;
         const fn = cfg.onAction;
         dismissSnack();
         fn?.();

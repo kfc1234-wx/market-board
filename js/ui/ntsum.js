@@ -83,6 +83,11 @@ export class NTeamSum {
       this.noteEl,
     ]);
     document.body.appendChild(this.el);
+
+    this._onHash = () => {
+      if (this.open) this.hide();
+    };
+    window.addEventListener('hashchange', this._onHash);
   }
 
   get open() {
@@ -171,7 +176,8 @@ export class NTeamSum {
       this.metaR.textContent = `合计 ${fmtSignedBig(sum, 1)}`;
       this.metaR.className = 'ns__meta-r ' + dirClass(sum);
     } else {
-      this.metaR.textContent = `合计 ${fmtVolume(sum, 1)}手`;
+      const sumVol = fmtVolume(sum, 1);
+      this.metaR.textContent = sumVol === '--' ? '合计 --' : `合计 ${sumVol}手`;
       this.metaR.className = 'ns__meta-r';
     }
 
@@ -202,8 +208,8 @@ export class NTeamSum {
     }
 
     const missing = sorted.filter(r => !Number.isFinite(r.value)).length;
-    const partial = sorted.filter(r => Number.isFinite(r.value) && meta.tradeDays > 1
-      && r.days > 0 && r.days < meta.tradeDays).length;
+    const partial = sorted.filter(r => Number.isFinite(r.value) && (r.days || 0) > 0 && r.wantDays > 1
+      && (r.days || 0) < r.wantDays).length;
 
     let note = isFlow
       ? '净流入＝主动买 − 主动卖，与列表页「今日净流入」同口径；窗口内逐日累加，不做去重或折算。'
@@ -227,8 +233,13 @@ export class NTeamSum {
     let text = '--';
     let cls = 'ns__val';
     if (has) {
-      text = isFlow ? fmtSignedBig(r.value, 1) : `${fmtVolume(r.value, 1)}手`;
-      if (isFlow) cls = 'ns__val ' + dirClass(r.value);
+      if (isFlow) {
+        text = fmtSignedBig(r.value, 1);
+        cls = 'ns__val ' + dirClass(r.value);
+      } else {
+        const vol = fmtVolume(r.value, 1);
+        text = vol === '--' ? '--' : `${vol}手`;
+      }
     }
 
     /* 条形 */
@@ -290,6 +301,10 @@ export class NTeamSum {
   }
 
   destroy() {
+    if (this._onHash) {
+      window.removeEventListener('hashchange', this._onHash);
+      this._onHash = null;
+    }
     this.el.remove();
   }
 }

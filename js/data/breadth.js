@@ -64,7 +64,7 @@ function limitOf(code, name) {
   // 北交所（430/83x/87x/92x）
   if (/^(4[3-9]|8[3-9]|920)/.test(code)) return 30;
   // 创业板 / 科创板（含 ST，仍是 20%）
-  if (/^(300|301|688|689)/.test(code)) return 20;
+  if (/^(300|301|302|688|689)/.test(code)) return 20;
   // 主板：ST / *ST 为 5%
   return /ST/i.test(name) ? 5 : 10;
 }

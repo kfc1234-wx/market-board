@@ -38,6 +38,7 @@ UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
 
 SPANS = {'m': 21, 'q': 63, 'y': 250}
 ANNUAL = 250
+CN_TZ = datetime.timezone(datetime.timedelta(hours=8))
 
 
 def get(url, tries=4, ref=None):
@@ -85,8 +86,9 @@ def main():
     codes = sorted(set(re.findall(r"code: '(\d{6})'", src)))
     print(f'基金数 {len(codes)}')
 
-    cn = {d for d, _ in kline('sh000001', '2023-06-01', '2026-12-31')}
-    idx = dict(kline('us.NDX', '2023-06-01', '2026-12-31'))
+    end_date = datetime.datetime.now(CN_TZ).strftime('%Y-%m-%d')
+    cn = {d for d, _ in kline('sh000001', '2023-06-01', end_date)}
+    idx = dict(kline('us.NDX', '2023-06-01', end_date))
     idays = sorted(idx)
     print(f'A股交易日 {len(cn)}  美股交易日 {len(idays)}  指数 {idays[0]}~{idays[-1]}')
 
@@ -103,7 +105,7 @@ def main():
             nav = json.loads(m.group(1))
             F = {}
             for p in nav:
-                d = datetime.datetime.fromtimestamp(p['x'] / 1000, datetime.UTC).strftime('%Y-%m-%d')
+                d = datetime.datetime.fromtimestamp(p['x'] / 1000, CN_TZ).strftime('%Y-%m-%d')
                 if p['y']:
                     F[d] = p['y']
 
@@ -111,9 +113,9 @@ def main():
             diffs = []
             for i in range(1, len(days)):
                 d0, d1 = days[i - 1], days[i]
-                j0 = bisect.bisect_right(idays, d0)
-                j1 = bisect.bisect_right(idays, d1)
-                if j0 >= len(idays) or j1 >= len(idays) or j0 == j1:
+                j0 = bisect.bisect_right(idays, d0) - 1
+                j1 = bisect.bisect_right(idays, d1) - 1
+                if j0 < 0 or j1 < 0 or j0 == j1:
                     continue
                 fr = F[d1] / F[d0] - 1
                 ir = idx[idays[j1]] / idx[idays[j0]] - 1
@@ -158,9 +160,10 @@ def main():
         print(block)
         return
 
-    # 连同上面的分节注释一起替换，否则会留下悬空注释块
-    start = src.index('/* ==================== 年化跟踪误差')
-    end = src.index('\n};', src.index('export const NDX_TRK = {')) + 3
+    # 连同上面的分节注释一起替换，否则会留下悬空注释块（兼容已生成过与首次生成两种标记）
+    start = src.index('/* ==================== 多周期跟踪误差') if '/* ==================== 多周期跟踪误差' in src else src.index('/* ==================== 年化跟踪误差')
+    marker = 'export const NDX_TE = {' if 'export const NDX_TE = {' in src else 'export const NDX_TRK = {'
+    end = src.index('\n};', src.index(marker)) + 3
     header = (
         "/* ==================== 多周期跟踪误差 ==================== */\n\n"
         "/**\n"

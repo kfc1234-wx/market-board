@@ -230,11 +230,15 @@ export class Hao {
   /* ---------------- 数据 ---------------- */
 
   async load(force = false) {
-    if (this.loading) return;
+    if (this.loading) {
+      this._pendingForce = this._pendingForce || !!force;
+      return;
+    }
     this.loading = true;
     try {
       const ids = HAO_LIST.map(x => x.id);
       const map = await getQuotes(ids, force ? { maxAge: 0 } : undefined);
+      if (!this.active) return;
 
       this.rows = HAO_LIST.map(item => {
         const q = map.get(item.id);
@@ -256,9 +260,12 @@ export class Hao {
       this.paint();
       this.panel.refresh(this.rows);
     } catch {
-      if (!this.rows.length) this.setStatus('行情暂时取不到');
+      if (this.active && !this.rows.length) this.setStatus('行情暂时取不到');
     } finally {
       this.loading = false;
+      const pend = this._pendingForce;
+      this._pendingForce = false;
+      if (pend && this.active) this.load(true);
     }
   }
 
@@ -386,6 +393,7 @@ export class Hao {
     this.timer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.load();
+      if (!this.active) return;
       this.schedule();
     }, REFRESH_MS);
   }
@@ -450,9 +458,10 @@ class BucketPanel {
     // 这层是直接挂在 body 上的全屏覆盖层，不归路由管。
     // 用户按系统返回键、或从地址栏跳到别的 tab 时 hash 变了但层还在，
     // 会盖住目标页面让人以为卡死。跟着 hash 一起收。
-    window.addEventListener('hashchange', () => {
+    this._onHash = () => {
       if (!this.el.hidden) this.hide();
-    });
+    };
+    window.addEventListener('hashchange', this._onHash);
   }
 
   show(key, list, all) {
@@ -587,6 +596,10 @@ class BucketPanel {
   }
 
   destroy() {
+    if (this._onHash) {
+      window.removeEventListener('hashchange', this._onHash);
+      this._onHash = null;
+    }
     this.el.remove();
   }
 }

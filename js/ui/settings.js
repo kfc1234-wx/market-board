@@ -15,12 +15,23 @@ const THEMES = [
 const APP_VER = self.__APP_VERSION__ || '--';
 const APP_CACHE = self.__APP_CACHE__ || '';
 
+const semverParts = s => s.replace(/^shell-v?/i, '').split('.').map(n => parseInt(n, 10) || 0);
+const cmpSemver = (a, b) => {
+  const pa = semverParts(a);
+  const pb = semverParts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+    const d = (pa[i] || 0) - (pb[i] || 0);
+    if (d !== 0) return d;
+  }
+  return a.localeCompare(b);
+};
+
 /** 读出手机当前实际激活的 SW 缓存名，用来和应用版本对照 */
 async function readShellVersion() {
   if (!('caches' in window)) return { text: '不支持', stale: false };
   try {
     const keys = await caches.keys();
-    const shells = keys.filter(k => k.startsWith('shell-')).sort();
+    const shells = keys.filter(k => k.startsWith('shell-')).sort(cmpSemver);
     if (!shells.length) return { text: '未启用', stale: false };
     const cur = shells[shells.length - 1].replace('shell-', '');
     return { text: cur, stale: !!APP_CACHE && cur !== APP_CACHE };
@@ -30,6 +41,14 @@ async function readShellVersion() {
 }
 
 export function initSettings({ body, onThemeChange }) {
+  let testing = false;
+  const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+  mq?.addEventListener?.('change', () => {
+    if (getPrefs().theme === 'auto') {
+      applyTheme();
+      onThemeChange?.();
+    }
+  });
   const render = () => {
     clear(body);
     const prefs = getPrefs();
@@ -113,12 +132,17 @@ export function initSettings({ body, onThemeChange }) {
         }
         updateVal.dataset.busy = '1';
         updateVal.textContent = '检查中…';
-        try { await reg.update(); } catch { /* 离线时 update 会抛，下面统一给结果 */ }
+        let failed = false;
+        try { await reg.update(); } catch { failed = true; }
         // update() 只是去服务器比对；真有新版它会在后台开始装，
         // 装好之后 main.js 那边收到 controllerchange 会自动 reload，这里不用插手。
         setTimeout(async () => {
           delete updateVal.dataset.busy;
           updateVal.textContent = '检查';
+          if (failed) {
+            toast('检查更新失败，请检查网络');
+            return;
+          }
           const now = await navigator.serviceWorker.getRegistration().catch(() => null);
           if (now?.waiting) {
             toast('发现新版本，正在切换…');
@@ -148,12 +172,20 @@ export function initSettings({ body, onThemeChange }) {
 
       h('div.setrow', {
         onclick: async () => {
+          if (testing) return;
+          testing = true;
           toast('正在检测数据源…');
-          // 按需加载：自检会连带拉进 39KB 的全市场代码表（pool-a.js），
-          // 静态引入等于让每个用户为「偶尔点一次」的功能付首屏代价
-          const m = await import('../dev/selftest.js');
-          const results = await m.runSelfTest();
-          m.showSelfTestPanel(results);
+          try {
+            // 按需加载：自检会连带拉进 39KB 的全市场代码表（pool-a.js），
+            // 静态引入等于让每个用户为「偶尔点一次」的功能付首屏代价
+            const m = await import('../dev/selftest.js');
+            const results = await m.runSelfTest();
+            m.showSelfTestPanel(results);
+          } catch {
+            toast('自检运行失败，请检查网络');
+          } finally {
+            testing = false;
+          }
         },
       }, [
         h('span.setrow__label', { text: '数据源自检' }),

@@ -126,7 +126,7 @@ export async function fetchFxQuoteAndMinute(code, opt = {}) {
   const key = div === 1 ? code : `${code}@${div}`;
 
   const hit = cache.get(key);
-  if (hit && Date.now() - hit.t < CACHE_TTL && !hit.force) return hit.data;
+  if (hit && Date.now() - hit.t < CACHE_TTL && !opt.force) return hit.data;
 
   const rows = await fetchMinRows(code, datalen);
 
@@ -141,7 +141,7 @@ export async function fetchFxQuoteAndMinute(code, opt = {}) {
   let low = 0;
   for (const r of today) {
     if (r.h / div > high) high = r.h / div;
-    if (!low || r.l / div < low) low = r.l / div;
+    if (r.l > 0 && (!low || r.l / div < low)) low = r.l / div;
   }
 
   // 昨收：窗口前一根的收盘。数据不足时退回窗口首根开盘价。
@@ -220,12 +220,19 @@ export async function fetchFxDaily(code, opt = {}) {
     const day = dayOf(r.d, scale);
     let b = byDay.get(day);
     if (!b) {
-      b = { date: day, open: r.o / div, close: r.c / div, high: r.h / div, low: r.l / div, volume: 0 };
+      b = {
+        date: day,
+        open: (r.o > 0 ? r.o : r.c) / div,
+        close: r.c / div,
+        high: (r.h > 0 ? r.h : r.c) / div,
+        low: (r.l > 0 ? r.l : r.c) / div,
+        volume: 0,
+      };
       byDay.set(day, b);
     } else {
       b.close = r.c / div;
-      if (r.h / div > b.high) b.high = r.h / div;
-      if (r.l / div < b.low) b.low = r.l / div;
+      if (r.h > 0 && r.h / div > b.high) b.high = r.h / div;
+      if (r.l > 0 && r.l / div < b.low) b.low = r.l / div;
     }
   }
 
@@ -238,6 +245,13 @@ export async function fetchFxDaily(code, opt = {}) {
 
 /** 作废缓存（下拉刷新用） */
 export function invalidateFx(code) {
-  if (!code) cache.clear();
-  else cache.delete(code);
+  if (!code) {
+    cache.clear();
+    return;
+  }
+  cache.delete(code);
+  const prefix = code + '@';
+  for (const k of cache.keys()) {
+    if (k.startsWith(prefix)) cache.delete(k);
+  }
 }

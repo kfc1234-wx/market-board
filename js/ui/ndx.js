@@ -113,6 +113,18 @@ function effLimit(info) {
   return { max: api };
 }
 
+const USD_TO_CNY = 7.2;
+const capCny = (max, ccy) => (ccy === 'USD' ? max * USD_TO_CNY : max);
+
+function isUnlimited(info) {
+  if (!info) return false;
+  const s = info.sgzt || '';
+  if (!isBuy(s) || isClosed(s) || isHalt(s) || s.includes('场内')) return false;
+  const e = effLimit(info);
+  if (e.max != null && e.max >= 1e8) return true;
+  return !s.includes('限大额') && (e.max == null || e.max <= 0);
+}
+
 function limitText(info, ccy) {
   if (!info) return '—';
   const s = info.sgzt || '';
@@ -536,6 +548,7 @@ export class Ndx {
       const map = await getFundInfos(NDX_ALL_CODES, {
         force,
         onInfo: (code, info) => {
+          if (!this.active) return;
           this.info.set(code, info);
           this.applyInfo(code);
           this.scheduleHero();
@@ -547,6 +560,7 @@ export class Ndx {
       // atI 只在真拿到数据时才写。之前写在判断外层，失败也会记成「刚刷新过」，
       // 于是 30 分钟内再进页面都不会自动重试，看起来就是一直坏着。
       if (map.size) this.atI = Date.now();
+      if (!this.active) return;
       if (!map.stale && this.diagEl) {
         this.diagEl.hidden = true;
         this.diagEl.textContent = '';
@@ -572,6 +586,7 @@ export class Ndx {
     } catch (e) {
       this.infoError = true;
       this.atI = 0;
+      if (!this.active) return;
       this.renderDiag(e && e.message);
       this.paintOtc();
       this.scheduleHero();
@@ -579,15 +594,12 @@ export class Ndx {
     } finally {
       clearTimeout(slow);
       this.loadingI = false;
-      // 4 秒那句「限额加载中」只是「还在跑」的临时提示，跑完必须收回去。
-      // 之前只 clearTimeout 不收文案，取数成功后顶栏会一直挂着「加载中」——
-      // 用户看着像卡死，实际早就好了。
       if (this.slowI) {
         this.slowI = false;
         if (this.statusNote === '限额加载中') this.statusNote = '';
-        this.paintStatus();
+        if (this.active) this.paintStatus();
       }
-      this.paintOtcMeta();
+      if (this.active) this.paintOtcMeta();
     }
   }
 
@@ -619,6 +631,7 @@ export class Ndx {
     this.timer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.loadQuotes();
+      if (!this.active) return;
       this.schedule();
     }, this.isLive() ? QUOTE_MS : CLOSED_MS);
   }
@@ -648,8 +661,7 @@ export class Ndx {
   refreshNow() {
     invalidate();
     toast('正在刷新场内外数据…', 1200);
-    this.loadQuotes();
-    this.loadInfos(true);
+    return Promise.all([this.loadQuotes(), this.loadInfos(true)]);
   }
 
   repaint() {
@@ -882,18 +894,24 @@ export class Ndx {
 
     const buy = infos.filter(i => isBuy(i.sgzt));
     if (buy.length) {
+      let hasUnlim = false;
       let max = null;
+      let maxCny = 0;
       let unit = '元';
       for (const f of s.funds) {
         const i = this.info.get(f.code);
+        if (!i || !isBuy(i.sgzt)) continue;
+        if (isUnlimited(i)) { hasUnlim = true; break; }
         const e = effLimit(i);
-        if (!i || !isBuy(i.sgzt) || e.max == null || e.max <= 0 || e.max >= 1e8) continue;
-        if (max == null || e.max > max) {
+        if (e.max == null || e.max <= 0 || e.max >= 1e8) continue;
+        const cny = capCny(e.max, f.ccy);
+        if (max == null || cny > maxCny) {
           max = e.max;
+          maxCny = cny;
           unit = f.ccy === 'USD' ? '美元' : '元';
         }
       }
-      const text = max != null ? `场外 ${money(max)}${unit}/日` : '场外可买';
+      const text = hasUnlim ? '场外不限购' : max != null ? `场外 ${money(max)}${unit}/日` : '场外可买';
       return { text, kind: 'buy' };
     }
     if (infos.some(i => isClosed(i.sgzt))) return { text: '场外封闭', kind: 'closed' };
@@ -952,8 +970,8 @@ export class Ndx {
       // 可申购的按额度从高到低；暂停/封闭的额度没有意义，直接按系列聚在一起
       if (ra === 0) {
         const ea = effLimit(ia), eb = effLimit(ib);
-        const ma = ea.max != null && ea.max > 0 ? ea.max : -1;
-        const mb = eb.max != null && eb.max > 0 ? eb.max : -1;
+        const ma = isUnlimited(ia) ? Infinity : (ea.max != null && ea.max > 0 ? capCny(ea.max, a.ccy) : -1);
+        const mb = isUnlimited(ib) ? Infinity : (eb.max != null && eb.max > 0 ? capCny(eb.max, b.ccy) : -1);
         if (mb !== ma) return mb - ma;
       }
 
@@ -1152,6 +1170,7 @@ export class Ndx {
   scheduleHero() {
     clearTimeout(this.heroTimer);
     this.heroTimer = setTimeout(() => {
+      if (!this.active) return;
       this.paintHero();
       this.paintOtcMeta();
     }, 180);
@@ -1159,33 +1178,47 @@ export class Ndx {
 
   scheduleOtcMeta() {
     clearTimeout(this.metaTimer);
-    this.metaTimer = setTimeout(() => this.paintOtcMeta(), 180);
+    this.metaTimer = setTimeout(() => {
+      if (!this.active) return;
+      this.paintOtcMeta();
+    }, 180);
   }
 
   otcStats() {
-    const out = { buy: 0, halt: 0, closed: 0, pending: 0, maxBuy: null, maxBuyCcy: 'CNY', maxBuyCode: '' };
+    const out = {
+      buy: 0, halt: 0, closed: 0, other: 0, pending: 0,
+      hasUnlimited: false, maxBuy: null, maxBuyCny: 0, maxBuyCcy: 'CNY', maxBuyCode: '',
+    };
     for (const row of NDX_OTC_ALL) {
       const info = this.info.get(row.code);
       const kind = statusKind(info);
       if (kind === 'pending') { out.pending += 1; continue; }
       if (kind === 'buy') {
         out.buy += 1;
+        if (isUnlimited(info)) {
+          out.hasUnlimited = true;
+          continue;
+        }
         const e = effLimit(info);
         if (e.max != null && e.max > 0 && e.max < 1e8) {
-          if (out.maxBuy == null || e.max > out.maxBuy) {
+          const cny = capCny(e.max, row.ccy);
+          if (out.maxBuy == null || cny > out.maxBuyCny) {
             out.maxBuy = e.max;
+            out.maxBuyCny = cny;
             out.maxBuyCcy = row.ccy;
             out.maxBuyCode = row.code;
           }
         }
       } else if (kind === 'closed') out.closed += 1;
-      else out.halt += 1;
+      else if (kind === 'halt') out.halt += 1;
+      else out.other += 1;
     }
     return out;
   }
 
   /** 「最高 10 元/日」里的币种跟着最大额度那只走，不能固定写元 */
   maxBuyText(st, withPerDay = false) {
+    if (st.hasUnlimited) return '不限';
     if (st.maxBuy == null) return '额度未披露';
     return money(st.maxBuy) + ' ' + (st.maxBuyCcy === 'USD' ? '美元' : '元') + (withPerDay ? '/日' : '');
   }
@@ -1250,9 +1283,9 @@ export class Ndx {
       const maxPart = top ? `，最高 ${fmtPct(top.premium)}（${top.name}）` : '';
       const otcPart = st.buy
         ? `。场外 ${NDX_OTC_ALL.length} 个份额里 ${st.buy} 个还能买、${st.halt} 个暂停`
-          + (st.maxBuy != null ? `，可买份额单日上限最高 ${this.maxBuyText(st)}` : '，具体额度未披露')
+          + (st.hasUnlimited ? '，有不限购可买份额' : st.maxBuy != null ? `，可买份额单日上限最高 ${this.maxBuyText(st)}` : '，具体额度未披露')
         : `。场外 ${NDX_OTC_ALL.length} 个份额已全部暂停或封闭`;
-      const tail = st.buy && st.maxBuy != null && st.maxBuy <= 100
+      const tail = st.buy && !st.hasUnlimited && st.maxBuy != null && st.maxBuyCny <= 100
         ? '——申购通道收窄，溢价短期难靠场外申购抹平。'
         : '——场外额度与场内溢价一起看，才知道溢价有没有被抹平的条件。';
       this.heroRead.textContent = premPart + maxPart + otcPart + tail;
@@ -1312,7 +1345,7 @@ export class Ndx {
       }
       this.otcSum.appendChild(h('em', {
         text: st.buy
-          ? (st.maxBuy != null ? `可买最高 ${this.maxBuyText(st, true)}` : '可买额度未披露')
+          ? (st.hasUnlimited || st.maxBuy != null ? `可买最高 ${this.maxBuyText(st, true)}` : '可买额度未披露')
           : '场外已无可申购份额',
       }));
     }

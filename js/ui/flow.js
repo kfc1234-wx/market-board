@@ -45,7 +45,7 @@ export function renderFlowPanel(host, id, sym) {
         range = n;
         for (const [k, el] of rangeBtns) el.classList.toggle('is-active', k === n);
         paintStats();
-        if (chart) chart.setData(rows.slice(-range));
+        if (chart) chart.setData(rows, range);
       },
     });
     rangeBtns.set(n, btn);
@@ -148,7 +148,7 @@ export function renderFlowPanel(host, id, sym) {
     paintStats();
 
     chart = new FlowBarChart(canvasHost, {});
-    chart.setData(rows.slice(-range));
+    chart.setData(rows, range);
 
     if (res.stale) {
       legend.appendChild(h('span.badge.badge--stale', { text: '延迟' }));
@@ -164,6 +164,9 @@ export function renderFlowPanel(host, id, sym) {
   });
 
   return {
+    repaintTheme() {
+      if (chart) chart.setPalette();
+    },
     destroy() {
       dead = true;
       if (chart) { chart.destroy(); chart = null; }

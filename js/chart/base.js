@@ -43,7 +43,7 @@ export function scaleLinear(d0, d1, r0, r1) {
   const span = d1 - d0 || 1;
   const k = (r1 - r0) / span;
   const f = v => r0 + (v - d0) * k;
-  f.invert = p => d0 + (p - r0) / k;
+  f.invert = p => (k === 0 ? d0 : d0 + (p - r0) / k);
   f.k = k;
   return f;
 }

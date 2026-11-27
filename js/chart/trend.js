@@ -53,6 +53,7 @@ export class TrendChart {
   setPalette() {
     this.palette = readPalette();
     this.dirty = true;
+    this.render();
   }
 
   /**
@@ -61,6 +62,7 @@ export class TrendChart {
    */
   setData(data) {
     this.data = data;
+    if (this.crossIndex >= 0) this.opt.onHover?.(null);
     this.crossIndex = -1;
     this.dirty = true;
     this.render();
@@ -121,13 +123,16 @@ export class TrendChart {
       if (p.price > hi) hi = p.price;
       if (p.price < lo) lo = p.price;
     }
+    if (!Number.isFinite(hi) || !Number.isFinite(lo)) { hi = prevClose; lo = prevClose; }
+    const ptsSpan = Math.max(hi - lo, Math.abs(prevClose) * 0.004, 0.001);
     if (avg.length) {
       for (const a of avg) {
+        if (!Number.isFinite(a) || a <= 0) continue;
+        if (a < lo - ptsSpan * 0.15 || a > hi + ptsSpan * 0.15) continue;
         if (a > hi) hi = a;
         if (a < lo) lo = a;
       }
     }
-    if (!Number.isFinite(hi) || !Number.isFinite(lo)) { hi = prevClose; lo = prevClose; }
 
     // 上下各自贴合当日真实振幅。手机屏纵向只有 400px 左右，
     // 强制以昨收对称会让单边行情把曲线全挤到下半屏，上半屏整片空白。
@@ -327,12 +332,15 @@ export class TrendChart {
       }
     } else if (pts.length > 1) {
       const pick = [0, 0.25, 0.5, 0.75, 1].map(f => Math.round((pts.length - 1) * f));
+      const seen = new Set();
       for (let i = 0; i < pick.length; i++) {
         const idx = pick[i];
+        if (seen.has(idx)) continue;
+        seen.add(idx);
         const xx = xOf(idx);
         const txt = fmtMinuteTime(pts[idx].t);
         if (i === 0) textCenter(b, txt, Math.max(14, xx), yLabel);
-        else if (i === pick.length - 1) textRight(b, txt, L.plotW - 2, yLabel);
+        else if (i === pick.length - 1) textRight(b, txt, Math.min(L.plotW - 2, xx), yLabel);
         else textCenter(b, txt, xx, yLabel);
       }
     }
@@ -346,8 +354,10 @@ export class TrendChart {
   }
 
   _clear() {
+    this.geom = null;
     if (!this.env) return;
     this.env.ctx.clearRect(0, 0, this.env.w, this.env.h);
+    if (this.buf) this.buf.ctx.clearRect(0, 0, this.env.w, this.env.h);
   }
 
   /** 把静态层贴到主画布 */
@@ -363,7 +373,9 @@ export class TrendChart {
     const c = this.canvas;
     let downAt = 0;
     let downX = 0;
-    let moved = false;
+    let downY = 0;
+    let mode = null; // 'pending' | 'scrub' | 'scroll'
+    let wasOpen = false;
 
     const posOf = e => {
       const r = c.getBoundingClientRect();
@@ -391,24 +403,35 @@ export class TrendChart {
     c.addEventListener('pointerdown', e => {
       downAt = Date.now();
       downX = e.clientX;
-      moved = false;
-      c.setPointerCapture?.(e.pointerId);
+      downY = e.clientY;
+      mode = 'pending';
+      wasOpen = this.crossIndex >= 0;
+      try { c.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
     });
 
     c.addEventListener('pointermove', e => {
       if (e.pointerType === 'mouse') { showAt(e.clientX); return; }
-      if (downAt && Math.abs(e.clientX - downX) > 8) moved = true;
-      if (downAt && !moved) showAt(e.clientX);
+      if (!downAt || mode === 'scroll') return;
+      const dx = Math.abs(e.clientX - downX);
+      const dy = Math.abs(e.clientY - downY);
+      if (mode === 'pending') {
+        if (dx > 6 && dx >= dy) mode = 'scrub';
+        else if (dy > 8 && dy > dx) { mode = 'scroll'; return; }
+        else return;
+      }
+      if (mode === 'scrub') showAt(e.clientX);
     });
 
     c.addEventListener('pointerup', e => {
-      const held = Date.now() - downAt;
-      if (!moved && held > 100) showAt(e.clientX);
-      else if (!moved && held <= 100) hide();
+      if (e.pointerType !== 'mouse' && mode === 'pending') {
+        if (wasOpen) hide();
+        else showAt(e.clientX);
+      }
       downAt = 0;
+      mode = null;
     });
 
-    c.addEventListener('pointercancel', () => { downAt = 0; hide(); });
+    c.addEventListener('pointercancel', () => { downAt = 0; mode = null; hide(); });
     c.addEventListener('pointerleave', e => {
       if (e.pointerType === 'mouse') hide();
     });

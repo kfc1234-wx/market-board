@@ -39,6 +39,8 @@ export class Board {
     this.signature = '';
     this.flowTimer = 0;
     this.flowLoading = false;
+    this._flowPending = null;
+    this._pressTimers = new Set();
     this.active = false;
     this.editing = false;
     this.prevVolume = new Map(); // id -> { vol, at } 上一次累计成交量（突增检测）
@@ -72,16 +74,24 @@ export class Board {
     this.active = false;
     this.poller.stop();
     clearTimeout(this.flowTimer);
+    this._clearPressTimers();
     // 离开看板时退出编辑态，回来是干净的浏览状态
     if (this.editing) this.toggleEdit(false);
+  }
+
+  _clearPressTimers() {
+    for (const t of this._pressTimers) clearTimeout(t);
+    this._pressTimers.clear();
   }
 
   /** 立即刷新（下拉刷新） */
   refreshNow() {
     invalidate();
-    this.flows.clear();
-    this.nodes.forEach(n => { n.flowLoaded = false; });
-    this.rerender();
+    if (!this.flowLoading) {
+      this.flows.clear();
+      this.nodes.forEach(n => { n.flowLoaded = false; });
+      this.rerender();
+    }
     return Promise.all([
       this.poller.refreshNow(),
       this.loadFlows(true),
@@ -126,7 +136,10 @@ export class Board {
   handleState(st) {
     if (st === 'offline') this.setStatus('离线', 2);
     else if (st === 'stale') this.setStatus('数据延迟', 2);
-    else this.setStatus(this.liveText(), 1);
+    else {
+      const text = this.liveText();
+      this.setStatus(text, text === '盘中' ? 1 : 0);
+    }
   }
 
   liveText() {
@@ -202,6 +215,7 @@ export class Board {
 
   build(items) {
     if (!this.listEl) return;
+    this._clearPressTimers();
     clear(this.listEl);
     this.nodes.clear();
 
@@ -278,7 +292,13 @@ export class Board {
     let startY = 0;
     let moved = false;
 
-    const clearTimer = () => { clearTimeout(timer); timer = 0; };
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        this._pressTimers.delete(timer);
+        timer = 0;
+      }
+    };
 
     row.addEventListener('pointerdown', e => {
       longPressed = false;
@@ -288,6 +308,9 @@ export class Board {
       clearTimer();
       if (this.editing) return;
       timer = setTimeout(async () => {
+        this._pressTimers.delete(timer);
+        timer = 0;
+        if (!this.active || this.editing) return;
         longPressed = true;
         const act = await actionSheet({
           title: item.name,
@@ -299,6 +322,7 @@ export class Board {
         if (act === 'open') this.onOpen?.(item.id);
         else if (act === 'remove') this.deleteItem(item);
       }, 550);
+      this._pressTimers.add(timer);
     });
 
     row.addEventListener('pointermove', e => {
@@ -325,7 +349,8 @@ export class Board {
     // 只 paint 的话新加入的标的会一直停在末尾（首帧无报价 → -Infinity）。
     // rerender 内部用签名比对，顺序没变时等价于 paint，不会重建 DOM。
     this.rerender();
-    this.setStatus(this.liveText(), 1);
+    const text = this.liveText();
+    this.setStatus(text, text === '盘中' ? 1 : 0);
   }
 
   /**
@@ -431,16 +456,19 @@ export class Board {
 
   /** 拉取 ETF 资金流（串行，避免打爆接口） */
   async loadFlows(force = false) {
-    if (this.flowLoading) return;
+    if (this.flowLoading) {
+      this._flowPending = { force: !!(this._flowPending?.force || force) };
+      return;
+    }
     const etfs = getItems().filter(it => it.kind === 'etf');
     if (!etfs.length) return;
 
     this.flowLoading = true;
     try {
       for (const it of etfs) {
-        if (!this.active && !force) break;
+        if (!this.active) break;
         const cached = peekFlow(it.id);
-        if (cached && !force) {
+        if (cached && !force && !cached.stale && Date.now() - cached.at < 90_000) {
           this.flows.set(it.id, cached);
           continue;
         }
@@ -452,6 +480,11 @@ export class Board {
       }
     } finally {
       this.flowLoading = false;
+      const pend = this._flowPending;
+      this._flowPending = null;
+      if (pend && this.active) {
+        this.loadFlows(pend.force);
+      }
     }
     // 全部到齐后按「资金流排序」重新归位（顺序未变时等价于 paint）
     this.rerender();
@@ -462,6 +495,7 @@ export class Board {
     this.flowTimer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.loadFlows(false);
+      if (!this.active) return;
       this.scheduleFlowRefresh();
     }, 95_000);
   }

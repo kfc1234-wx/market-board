@@ -105,16 +105,20 @@ export class KlineChart {
   setData(bars, opt = {}) {
     const prevLen = this.bars.length;
     const wasAtRight = this.start + this.count >= prevLen - 1;
+    const cloned = Array.isArray(bars) ? bars.map(b => ({ ...b })) : [];
 
-    this.bars = bars;
+    this.bars = cloned;
     this._volMult = null;   // 量能单位未验证，等第一次 syncLast 比对
-    this.mas = { 5: movingAverage(bars, 5), 10: movingAverage(bars, 10), 20: movingAverage(bars, 20) };
+    this._staleStatic = false;
+    this.mas = { 5: movingAverage(cloned, 5), 10: movingAverage(cloned, 10), 20: movingAverage(cloned, 20) };
 
-    this.count = clamp(this.count, MIN_BARS, MAX_BARS);
+    const maxC = Math.min(MAX_BARS, Math.max(1, cloned.length));
+    const minC = Math.min(MIN_BARS, maxC);
+    this.count = clamp(this.count, minC, maxC);
     if (!opt.keepView || wasAtRight || prevLen === 0) {
-      this.start = Math.max(0, bars.length - this.count);
+      this.start = Math.max(0, cloned.length - this.count);
     } else {
-      this.start = clamp(this.start, 0, Math.max(0, bars.length - this.count));
+      this.start = clamp(this.start, 0, Math.max(0, cloned.length - this.count));
     }
     if (this.crossIndex >= 0) this.opt.onHover?.(null);
     this.crossIndex = -1;
@@ -142,6 +146,7 @@ export class KlineChart {
     const dayKey = d => String(d == null ? '' : d).replace(/\D/g, '').slice(0, 8);
     const today = dayKey(u.date);
     const lastDay = dayKey(last.date);
+    if (today && lastDay && today < lastDay) return;
 
     if (today && lastDay && today > lastDay) {
       if (!u.trading) return;   // 还没开盘就拿到今天的日期，别把历史那根改脏
@@ -149,20 +154,22 @@ export class KlineChart {
       const open = Number(u.open) > 0 ? Number(u.open) : price;
       const high = Math.max(price, Number(u.high) || 0);
       const low = Number(u.low) > 0 ? Math.min(Number(u.low), price) : price;
+      const vol = this._volMult && Number(u.volume) > 0 ? Math.round(Number(u.volume) * this._volMult) : 0;
       this.bars.push({
         date: u.date,
         open,
         close: price,
         high: Math.max(high, open),
         low: Math.min(low, open),
-        volume: Number(u.volume) > 0 ? Number(u.volume) : 0,
+        volume: vol,
       });
-      this._volMult = null;   // 新的一根，量能单位重新验一次
       if (atRight) this.start = Math.max(0, this.bars.length - this.count);
     } else {
       last.close = price;
-      if (Number(u.high) > last.high) last.high = Number(u.high);
-      if (Number(u.low) > 0 && Number(u.low) < last.low) last.low = Number(u.low);
+      last.high = Math.max(last.high || 0, price, Number(u.high) || 0);
+      const uLow = Number(u.low);
+      const candLow = uLow > 0 ? Math.min(uLow, price) : price;
+      last.low = last.low > 0 ? Math.min(last.low, candLow) : candLow;
       // 首根 open 缺失时（新上市 / 数据异常）用报价补，避免一根从 0 拉上来的怪柱
       if (!last.open) last.open = Number(u.open) > 0 ? Number(u.open) : price;
 
@@ -181,7 +188,11 @@ export class KlineChart {
     };
 
     // 光标压在图上读历史时不重绘：坐标轴若跟着实时价跳动，回看的数值会来回偏
-    if (this.crossIndex >= 0) return;
+    if (this.crossIndex >= 0) {
+      this._staleStatic = true;
+      return;
+    }
+    this._staleStatic = false;
     this._renderStatic();
     this._blit();
   }
@@ -243,9 +254,13 @@ export class KlineChart {
         if (v < lo) lo = v;
       }
     }
-    if (!Number.isFinite(hi) || !Number.isFinite(lo) || hi === lo) {
-      hi = (hi || 1) * 1.01;
-      lo = (lo || 1) * 0.99;
+    if (!Number.isFinite(hi) || !Number.isFinite(lo)) {
+      hi = 1.01;
+      lo = 0.99;
+    } else if (hi === lo) {
+      const d = Math.max(Math.abs(hi) * 0.01, 0.01);
+      hi += d;
+      lo -= d;
     }
     const padY = (hi - lo) * 0.06;
     const yMax = hi + padY;
@@ -363,7 +378,7 @@ export class KlineChart {
       if (k === 0) {
         const prev = b.textAlign; b.textAlign = 'left'; b.fillText(txt, 1, yLabel); b.textAlign = prev;
       } else if (k === picks.length - 1) {
-        textRight(b, txt, L.plotW - 2, yLabel);
+        textRight(b, txt, Math.min(L.plotW - 2, bw * list.length), yLabel);
       } else {
         textCenter(b, txt, cx, yLabel);
       }
@@ -431,6 +446,10 @@ export class KlineChart {
     const hideCross = () => {
       if (this.crossIndex < 0) return;
       this.crossIndex = -1;
+      if (this._staleStatic) {
+        this._staleStatic = false;
+        this._renderStatic();
+      }
       this._blit();
       this.opt.onHover?.(null);
     };
@@ -447,6 +466,8 @@ export class KlineChart {
       if (this._pointers.size === 2) {
         // 进入缩放
         clearLongPress();
+        this._tapClose = false;
+        hideCross();
         this._mode = 'pinch';
         const pts = [...this._pointers.values()];
         this._gesture = {
@@ -460,9 +481,10 @@ export class KlineChart {
 
       if (this._pointers.size > 1) return;
 
-      // 十字线已经在图上时，按下即进入拖动（不必再等一次长按）；
+      // 十字线已经在图上时（触摸端），按下即进入拖动（不必再等一次长按）；
       // 若这一下没拖动就抬手，视为「轻点关闭」，所以先不跳位置，等移动
-      if (this.crossIndex >= 0) {
+      // 鼠标端悬停会立刻设 crossIndex，不能抢走按下拖拽平移的手势
+      if (this.crossIndex >= 0 && e.pointerType !== 'mouse') {
         clearLongPress();
         this._mode = 'cross';
         this._tapClose = true;
@@ -494,11 +516,13 @@ export class KlineChart {
         const pts = [...this._pointers.values()];
         const d = Math.abs(pts[0].x - pts[1].x) || 1;
         const ratio = d / this._gesture.d0;
-        const next = clamp(Math.round(this._gesture.count0 * ratio), MIN_BARS, Math.min(MAX_BARS, this.bars.length));
+        const maxC = Math.min(MAX_BARS, Math.max(1, this.bars.length));
+        const minC = Math.min(MIN_BARS, maxC);
+        const next = clamp(Math.round(this._gesture.count0 / ratio), minC, maxC);
         if (next !== this.count) {
           this.count = next;
           this.start = clamp(
-            Math.round(this._gesture.midAbs - (this._gesture.midAbs - this._gesture.start0) * (this._gesture.count0 / this.count)),
+            Math.round(this._gesture.midAbs - (this._gesture.midAbs - this._gesture.start0) * (this.count / this._gesture.count0)),
             0,
             Math.max(0, this.bars.length - this.count),
           );
@@ -530,7 +554,11 @@ export class KlineChart {
         const next = clamp(this._gesture.start0 + delta, 0, Math.max(0, this.bars.length - this.count));
         if (next !== this.start) {
           this.start = next;
-          this.crossIndex = -1;
+          if (this.crossIndex >= 0) {
+            this.crossIndex = -1;
+            this.opt.onHover?.(null);
+          }
+          this._staleStatic = false;
           this.render();
         }
         return;
@@ -597,6 +625,7 @@ export class KlineChart {
     const { L, y, bw, from, list } = g;
 
     const rel = this.crossIndex - from;
+    if (rel < 0 || rel >= list.length) return;
     const cx = bw * (rel + 0.5);
     const cy = y(bar.close);
 

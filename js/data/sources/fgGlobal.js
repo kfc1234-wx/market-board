@@ -126,8 +126,8 @@ export async function fetchFgGlobal(items) {
       if (!(prevClose > 0)) warmNikkeiPrev(date, price); // 没命中就先反算，后台补精确值
     }
     // 拿不到真实昨收才反算，误差上限约 0.01%
-    if (!(prevClose > 0) && pct !== 0) {
-      prevClose = +(price / (1 + pct / 100)).toFixed(4);
+    if (!(prevClose > 0) && Number.isFinite(pct)) {
+      prevClose = pct === 0 ? price : +(price / (1 + pct / 100)).toFixed(4);
     }
 
     const change = prevClose ? +(price - prevClose).toFixed(2) : 0;

@@ -54,6 +54,20 @@ const BJ_FMT = new Intl.DateTimeFormat('en-CA', {
   hour: '2-digit', minute: '2-digit', second: '2-digit',
 });
 
+const MARKET_TZ = { JP: 'Asia/Tokyo', KR: 'Asia/Seoul' };
+
+function dateInTz(isoStr, tz) {
+  const s = String(isoStr || '').trim();
+  if (!/[T ]\d{2}:\d{2}/.test(s)) return '';
+  const d = new Date(s);
+  if (Number.isNaN(d.getTime())) return '';
+  const p = {};
+  for (const x of new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(d)) p[x.type] = x.value;
+  return p.year && p.month && p.day ? `${p.year}-${p.month}-${p.day}` : '';
+}
+
 function bjTime(v) {
   const d = new Date(String(v || ''));
   if (Number.isNaN(d.getTime())) return '';
@@ -105,7 +119,8 @@ export async function fetchCnbcGlobal(items) {
       ? num(row.change_pct)
       : (prevClose ? +(((price - prevClose) / prevClose) * 100).toFixed(3) : 0);
 
-    const date = usDate(row.last_time) || usDate(row.last_timedate);
+    const tz = MARKET_TZ[hit.market] || 'Asia/Shanghai';
+    const date = dateInTz(row.last_time, tz) || usDate(row.last_time) || usDate(row.last_timedate);
     // 只有日期没有时分，用该市场收盘钟点补全，让「已收盘 · 10-16」这类展示有时间可解析；
     // 美元指数这类 24 小时品种（timeFromLast）跟 CNBC 的实时时刻走，并换成北京时间
     const time = hit.timeFromLast

@@ -227,6 +227,13 @@ export class Distribution {
   stop() {
     this.active = false;
     clearTimeout(this.timer);
+    this.panel?.hide();
+  }
+
+  destroy() {
+    this.stop();
+    this.panel?.destroy();
+    this.panel = null;
   }
 
   schedule() {
@@ -235,6 +242,7 @@ export class Distribution {
       if (!this.active) return;
       // 页面在前台才刷，切后台不白烧流量
       if (!document.hidden) await this.load();
+      if (!this.active) return;
       this.schedule();
     }, REFRESH_MS);
   }

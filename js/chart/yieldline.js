@@ -44,12 +44,30 @@ export function drawYieldLine(canvas, points, opt = {}) {
   // 页面隐藏 / 还没布局时不画，可见后由调用方重绘
   if (rect.width < 8 || rect.height < 8) return;
 
-  // 先剔掉缺值的点再取索引：否则 vals 与 points 会错位，
-  // 光标停在第 12 根时读到的日期可能是第 13 根
-  const pts = (Array.isArray(points) ? points : [])
-    .filter(p => p && Number.isFinite(p.v) && p.v > 0);
-  if (pts.length < 2) return;
+  const clearHandlers = () => {
+    canvas.onpointerdown = null;
+    canvas.onpointermove = null;
+    canvas.onpointerup = null;
+    canvas.onpointercancel = null;
+    canvas.onpointerleave = null;
+  };
 
+  // 先剔掉缺值的点再取索引，同时保留原始下标以便回传给调用方
+  const entries = [];
+  if (Array.isArray(points)) {
+    for (let idx = 0; idx < points.length; idx++) {
+      const p = points[idx];
+      if (p && Number.isFinite(p.v) && p.v > 0) entries.push({ p, origIdx: idx });
+    }
+  }
+  if (entries.length < 2) {
+    const { ctx, w, h } = setupCanvas(canvas);
+    ctx.clearRect(0, 0, w, h);
+    clearHandlers();
+    return;
+  }
+
+  const pts = entries.map(e => e.p);
   const vals = pts.map(p => p.v);
   const { ctx, w, h } = setupCanvas(canvas);
   const pal = readPalette();
@@ -65,6 +83,11 @@ export function drawYieldLine(canvas, points, opt = {}) {
   const subH = Math.max(16, h - padB - subTop);
 
   const plotW = w - padL - padR;
+  if (plotW < 8) {
+    ctx.clearRect(0, 0, w, h);
+    clearHandlers();
+    return;
+  }
 
   // ---- Y 值域 ----
   let lo = Math.min(...vals);
@@ -89,9 +112,10 @@ export function drawYieldLine(canvas, points, opt = {}) {
   const first = vals[0];
   const tone = last > first ? pal.up : last < first ? pal.down : pal.flat;
 
-  let hover = Number.isInteger(opt.hover) && opt.hover >= 0 && opt.hover < n
-    ? opt.hover
-    : null;
+  let hover = Number.isInteger(opt.hover)
+    ? entries.findIndex(e => e.origIdx === opt.hover)
+    : -1;
+  if (hover < 0) hover = null;
 
   const label = p => String(p?.date || '').slice(5);   // MM-DD
   const mono = '9.5px ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -162,10 +186,11 @@ export function drawYieldLine(canvas, points, opt = {}) {
       const bw = Math.max(1, plotW / Math.max(diffs.length, 1) - 0.6);
       for (let i = 0; i < diffs.length; i++) {
         const d = diffs[i];
-        const x = xOf(i + 1) - bw / 2;
+        const x0 = Math.max(padL, xOf(i + 1) - bw / 2);
+        const x1 = Math.min(padL + plotW, xOf(i + 1) + bw / 2);
         const hh = (Math.abs(d) / maxAbs) * halfH;
         ctx.fillStyle = withAlpha(d >= 0 ? pal.up : pal.down, 0.72);
-        ctx.fillRect(x, d >= 0 ? midY - hh : midY, bw, Math.max(0.8, hh));
+        ctx.fillRect(x0, d >= 0 ? midY - hh : midY, Math.max(0.8, x1 - x0), Math.max(0.8, hh));
       }
     }
 
@@ -259,11 +284,12 @@ export function drawYieldLine(canvas, points, opt = {}) {
   // 画布 CSS 尺寸可能与 setupCanvas 的 w 不同（设备像素比变换后），按比例换算
   const idxAt = clientX => {
     const r = canvas.getBoundingClientRect();
-    if (!r.width) return null;
+    if (!r.width || plotW <= 0) return null;
     const x = (clientX - r.left) * (w / r.width);
     if (x < padL - 12 || x > padL + plotW + 12) return null;
     const ratio = (x - padL) / plotW;
-    return Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1))));
+    const idx = Math.max(0, Math.min(n - 1, Math.round(ratio * (n - 1))));
+    return Number.isFinite(idx) ? idx : null;
   };
 
   const move = i => {
@@ -271,27 +297,46 @@ export function drawYieldLine(canvas, points, opt = {}) {
     hover = i;
     render();
     // 只回传索引：调用方去改 DOM 文本，不要在这里回调重绘整个图
-    opt.onHover?.(i);
+    opt.onHover?.(i != null && entries[i] ? entries[i].origIdx : null);
   };
 
   let pressed = false;
+  let downX = 0;
+  let downY = 0;
+  let dragged = false;
+  let prevHover = null;
 
   canvas.onpointerdown = ev => {
     pressed = true;
-    move(idxAt(ev.clientX));
+    downX = ev.clientX;
+    downY = ev.clientY;
+    dragged = false;
+    prevHover = hover;
+    const i = idxAt(ev.clientX);
+    if (ev.pointerType === 'mouse' || prevHover !== i) move(i);
   };
   canvas.onpointermove = ev => {
     // 手机上手指在图表上竖滑是想滚页面，不该顺手把光标拖出来
     if (ev.pointerType === 'touch' && !pressed) return;
+    if (pressed && !dragged) {
+      const dx = Math.abs(ev.clientX - downX);
+      const dy = Math.abs(ev.clientY - downY);
+      if (dx > 6 && dx >= dy) dragged = true;
+    }
     move(idxAt(ev.clientX));
   };
-  canvas.onpointerup = () => { pressed = false; };
-  canvas.onpointercancel = () => { pressed = false; };
-  canvas.onpointerleave = () => {
+  canvas.onpointerup = ev => {
+    if (ev.pointerType !== 'mouse' && pressed && !dragged && prevHover != null && prevHover === idxAt(ev.clientX)) {
+      move(null);
+    }
     pressed = false;
-    move(null);
+  };
+  canvas.onpointercancel = () => { pressed = false; };
+  canvas.onpointerleave = ev => {
+    pressed = false;
+    if (ev.pointerType === 'mouse') move(null);
   };
 
   render();
-  return { hover };
+  return { hover: hover != null && entries[hover] ? entries[hover].origIdx : null };
 }

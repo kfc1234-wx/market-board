@@ -91,11 +91,16 @@ export async function fetchFlowLive(ids = []) {
     const mainIn = Number(r.r0_in) || 0;
     const mainOut = Number(r.r0_out) || 0;
     const gross = mainIn + mainOut;
+    const totalFlow = gross
+      + (Number(r.r1_in) || 0) + (Number(r.r1_out) || 0)
+      + (Number(r.r2_in) || 0) + (Number(r.r2_out) || 0)
+      + (Number(r.r3_in) || 0) + (Number(r.r3_out) || 0);
+    const denom = totalFlow > 0 ? totalFlow : gross;
     const chg = Number(r.changeratio);
     out.set(key, {
       net,
       main: mainIn - mainOut,
-      mainPct: gross > 0 ? +(((mainIn - mainOut) / gross) * 100).toFixed(4) : 0,
+      mainPct: denom > 0 ? +(((mainIn - mainOut) / denom) * 100).toFixed(4) : 0,
       close: Number(r.trade) || 0,
       chgPct: Number.isFinite(chg) ? +(chg * 100).toFixed(3) : 0,
       volume: Number(r.volume) || 0,

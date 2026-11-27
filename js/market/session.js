@@ -12,7 +12,7 @@ const SESS = {
   HK: { tz: 'Asia/Hong_Kong', seg: [[570, 720], [780, 960]] },    // 09:30-12:00, 13:00-16:00
   US: { tz: 'America/New_York', seg: [[570, 960]],                 // 09:30-16:00
         pre: [240, 570], post: [960, 1200] },
-  CME: { tz: 'America/New_York', around: true },                   // 近 24h，日切 17:00 休 1h
+  CME: { tz: 'America/New_York', quoteTz: 'Asia/Shanghai', around: true }, // 近 24h，日切 17:00 休 1h；行情时间戳为北京时间
   JP: { tz: 'Asia/Tokyo', seg: [[540, 690], [750, 900]] },         // 09:00-11:30, 12:30-15:00
   KR: { tz: 'Asia/Seoul', seg: [[540, 930]] },                     // 09:00-15:30
   FX: { tz: 'Asia/Shanghai', fx: true },                           // 外汇近 24×5
@@ -77,7 +77,7 @@ export function parseQuoteTime(str) {
 export function quoteAgeMinutes(timeStr, market) {
   const t = parseQuoteTime(timeStr);
   if (!t) return null;
-  const tz = SESS[market]?.tz || 'Asia/Shanghai';
+  const tz = SESS[market]?.quoteTz || SESS[market]?.tz || 'Asia/Shanghai';
   const offset = tzOffsetMinutes(tz);
   const utcMs = Date.UTC(t.y, t.mo - 1, t.d, t.h, t.mi, t.s) - offset * 60000;
   return (Date.now() - utcMs) / 60000;
@@ -102,6 +102,7 @@ export function marketState(market) {
   if (cfg.around) {
     // CME 电子盘：周日 18:00 开，周五 17:00 收，每日 17:00-18:00 休
     if (weekday === 6) return 'closed';
+    if (weekday === 5 && minutes >= 1020) return 'closed';
     if (weekday === 0) return minutes >= 1080 ? 'open' : 'closed';
     if (minutes >= 1020 && minutes < 1080) return 'break';
     return 'open';
@@ -115,7 +116,7 @@ export function marketState(market) {
 
   if (cfg.pre && minutes >= cfg.pre[0] && minutes < cfg.pre[1]) return 'pre';
   if (cfg.post && minutes >= cfg.post[0] && minutes < cfg.post[1]) return 'post';
-  if (cfg.seg.length > 1 && minutes > cfg.seg[0][1] && minutes < cfg.seg[1][0]) return 'break';
+  if (cfg.seg.length > 1 && minutes >= cfg.seg[0][1] && minutes < cfg.seg[1][0]) return 'break';
   return 'closed';
 }
 

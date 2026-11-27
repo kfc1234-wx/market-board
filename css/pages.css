@@ -298,6 +298,8 @@
   font-size: 13.5px;
   font-weight: 500;
   letter-spacing: -.01em;
+}
+.quote__cell dd:not(.text-up):not(.text-down):not(.text-flat) {
   color: var(--text);
 }
 /* 量能行：成交量 / 成交额 / 外盘 / 内盘 */
@@ -332,6 +334,8 @@
   font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.depth__ratio:not(.text-up):not(.text-down):not(.text-flat) {
   color: var(--text-3);
 }
 /* 回看历史时点亮：提示这块盘口是「此刻」的，不是光标那一刻的 */
@@ -383,8 +387,10 @@
 .depth__p {
   font-family: var(--font-num);
   font-weight: 600;
-  color: var(--text);
   text-align: right;
+}
+.depth__p:not(.text-up):not(.text-down):not(.text-flat) {
+  color: var(--text);
 }
 .depth__v {
   font-family: var(--font-num);
@@ -1640,6 +1646,8 @@
   font-size: 17px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+}
+.nte-sum__val:not(.text-up):not(.text-down):not(.text-flat) {
   color: var(--text);
 }
 .nte-sum__note {
@@ -1861,7 +1869,7 @@
   background: transparent;
   color: var(--text-3);
   font-size: 11.5px;
-  font-family: var(--font-ui);
+  font-family: var(--font);
   text-align: center;
   transition: background .14s ease, color .14s ease;
 }
@@ -2041,7 +2049,7 @@
   background: transparent;
   color: var(--text-3);
   font-size: 11.5px;
-  font-family: var(--font-ui);
+  font-family: var(--font);
 }
 .bd__range.is-on {
   border-color: transparent;
@@ -2153,7 +2161,7 @@
   background: transparent;
   color: var(--text-3);
   font-size: 11.5px;
-  font-family: var(--font-ui);
+  font-family: var(--font);
   transition: background .16s, color .16s, border-color .16s;
 }
 .ns__tab.is-on {
@@ -2179,6 +2187,8 @@
 .ns__meta-r {
   flex: none;
   font-weight: 600;
+}
+.ns__meta-r:not(.text-up):not(.text-down):not(.text-flat) {
   color: var(--text-2);
 }
 
@@ -2578,7 +2588,7 @@
   background: transparent;
   color: var(--text-2);
   font-size: 11.5px;
-  font-family: var(--font-ui);
+  font-family: var(--font);
   -webkit-tap-highlight-color: transparent;
 }
 .hdist__all:active { background: var(--bg-elev-2); }

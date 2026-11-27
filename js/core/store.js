@@ -153,6 +153,7 @@ export function initStore() {
   if (parsed) seedOnce();
 
   registerSymbols(state.items);
+  registerSymbols(state.nteam);
   persist();
   return state;
 }
@@ -311,6 +312,7 @@ export function restoreDefaultItems() {
     have.add(it.id);
   }
   registerSymbols(state.items);
+  registerSymbols(state.nteam);
   persist();
   emit('add');
   return state.items.length;

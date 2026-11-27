@@ -34,7 +34,9 @@ export class FlowBarChart {
     this.canvas = document.createElement('canvas');
     host.appendChild(this.canvas);
 
+    this.allRows = [];
     this.rows = [];
+    this.ma5 = [];
     this.crossIndex = -1;
     this.palette = readPalette();
     this.env = null;
@@ -59,9 +61,18 @@ export class FlowBarChart {
     this.render();
   }
 
-  /** @param {Array<{date:string,net:number,main:number,netPct:number}>} rows */
-  setData(rows) {
-    this.rows = Array.isArray(rows) ? rows.slice(-20) : [];
+  /**
+   * @param {Array<{date:string,net:number,main:number,netPct:number}>} rows
+   * @param {number} [visibleCount]
+   */
+  setData(rows, visibleCount = 20) {
+    const all = Array.isArray(rows) ? rows : [];
+    this.allRows = all;
+    const fullMa = ma(all.map(r => r.net), 5);
+    const n = Math.max(1, visibleCount);
+    this.rows = all.slice(-n);
+    this.ma5 = fullMa.slice(-this.rows.length);
+    if (this.crossIndex >= 0) this.opt.onHover?.(null);
     this.crossIndex = -1;
     this.render();
   }
@@ -137,8 +148,8 @@ export class FlowBarChart {
       }
     }
 
-    // MA5 均线
-    const avg = ma(rows.map(r => r.net), 5);
+    // MA5 均线（基于完整历史计算后切片，保证 5 日视图也能画出来）
+    const avg = this.ma5.length === rows.length ? this.ma5 : ma(rows.map(r => r.net), 5);
     ctx.strokeStyle = pal.ma5;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
@@ -179,33 +190,61 @@ export class FlowBarChart {
 
   _bindPointer() {
     const c = this.canvas;
+    let downX = 0;
+    let downY = 0;
+    let dragged = false;
+    let prevCross = -1;
 
-    const showAt = clientX => {
-      if (!this.geom) return;
+    const indexAt = clientX => {
+      if (!this.geom) return -1;
       const rect = c.getBoundingClientRect();
       const px = clientX - rect.left;
-      const idx = clamp(Math.floor(px / this.geom.bw), 0, this.geom.rows.length - 1);
-      if (idx === this.crossIndex) return;
+      return clamp(Math.floor(px / this.geom.bw), 0, this.geom.rows.length - 1);
+    };
+
+    const showAt = clientX => {
+      const idx = indexAt(clientX);
+      if (idx < 0 || idx === this.crossIndex) return;
       this.crossIndex = idx;
       this.render();
       this.opt.onHover?.(this.geom.rows[idx]);
     };
 
+    const hide = () => {
+      if (this.crossIndex < 0) return;
+      this.crossIndex = -1;
+      this.render();
+      this.opt.onHover?.(null);
+    };
+
     c.addEventListener('pointerdown', e => {
       this._down = true;
+      downX = e.clientX;
+      downY = e.clientY;
+      dragged = false;
+      prevCross = this.crossIndex;
+      try { c.setPointerCapture?.(e.pointerId); } catch { /* ignore */ }
       showAt(e.clientX);
     });
     c.addEventListener('pointermove', e => {
-      if (e.pointerType === 'mouse') showAt(e.clientX);
+      if (e.pointerType === 'mouse') { showAt(e.clientX); return; }
+      if (!this._down) return;
+      const dx = Math.abs(e.clientX - downX);
+      const dy = Math.abs(e.clientY - downY);
+      if (!dragged && dx > 6 && dx >= dy) dragged = true;
+      if (dragged) showAt(e.clientX);
     });
-    c.addEventListener('pointerup', () => { this._down = false; });
+    c.addEventListener('pointerup', e => {
+      if (e.pointerType !== 'mouse' && this._down && !dragged) {
+        const idx = indexAt(e.clientX);
+        if (prevCross >= 0 && prevCross === idx) hide();
+      }
+      this._down = false;
+    });
+    c.addEventListener('pointercancel', () => { this._down = false; });
     c.addEventListener('pointerleave', e => {
       if (e.pointerType !== 'mouse') return;
-      if (this.crossIndex >= 0) {
-        this.crossIndex = -1;
-        this.render();
-        this.opt.onHover?.(null);
-      }
+      hide();
     });
   }
 

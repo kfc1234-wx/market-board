@@ -127,8 +127,6 @@ self.addEventListener('install', event => {
     await Promise.allSettled(
       ASSETS.map(url => cache.add(new Request(url, { cache: 'reload' }))),
     );
-
-    await self.skipWaiting();
   })());
 });
 

@@ -257,6 +257,8 @@ export class Bonds {
 
     this.onResize = () => { if (!this.detailEl.hidden) this.paintDetail(); };
     window.addEventListener('resize', this.onResize);
+    this._onHash = () => this.closeDetail();
+    window.addEventListener('hashchange', this._onHash);
   }
 
   openDetail(country, term) {
@@ -299,12 +301,14 @@ export class Bonds {
     const points = all.slice(-n);
 
     if (points.length < 2) {
+      this.dtPoints = [];
       this.dtVal.textContent = '--';
       this.dtChg.textContent = '';
       this.dtDate.textContent = '';
       clear(this.dtStats);
       this.dtStats.appendChild(h('span', { text: '该期限历史数据不足，暂时画不出走势' }));
       this.dtNote.textContent = '';
+      drawYieldLine(this.dtCanvas, []);
       return;
     }
 
@@ -390,6 +394,7 @@ export class Bonds {
 
   stop() {
     this.active = false;
+    this.closeDetail();
     clearTimeout(this.timer);
     if (this.onVisible) {
       document.removeEventListener('visibilitychange', this.onVisible);
@@ -402,6 +407,7 @@ export class Bonds {
     this.timer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.load();
+      if (!this.active) return;
       this.schedule();
     }, REFRESH_MS);
   }
@@ -571,6 +577,10 @@ export class Bonds {
     if (this.onResize) {
       window.removeEventListener('resize', this.onResize);
       this.onResize = null;
+    }
+    if (this._onHash) {
+      window.removeEventListener('hashchange', this._onHash);
+      this._onHash = null;
     }
     this.detailEl?.remove();
     this.detailEl = null;

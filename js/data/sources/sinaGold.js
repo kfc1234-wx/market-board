@@ -28,7 +28,7 @@ const TIME_RE = /^\d{2}:\d{2}$/;
  */
 export async function fetchGoldMinute(code = 'GC') {
   const cb = nextCb();
-  const url = `${JSONP}/var%20${cb}=/GlobalFuturesService.getGlobalFuturesMinLine?symbol=${code}`;
+  const url = `${JSONP}/var%20${cb}=/GlobalFuturesService.getGlobalFuturesMinLine?symbol=${encodeURIComponent(code)}`;
   const raw = await jsonpVar(url, cb, 9000);
 
   // 可能是对象 {minLine_1d:[...]} 也可能直接是数组
@@ -60,6 +60,8 @@ export async function fetchGoldMinute(code = 'GC') {
     }
     const price = Number(r[1]);
     if (!Number.isFinite(price) || price <= 0) continue;
+    const rawFull = String(r[5] || '').trim();
+    const fullTime = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(rawFull) ? rawFull : '';
     points.push({
       t: head.replace(':', ''),
       price,
@@ -67,6 +69,7 @@ export async function fetchGoldMinute(code = 'GC') {
       cumAmt: 0,
       avg: Number(r[4]) || 0,
       timeLabel: head,
+      fullTime,
     });
   }
 
@@ -87,9 +90,11 @@ export async function fetchGoldMinute(code = 'GC') {
 const QUOTE_TTL = 10_000;
 const quoteCache = new Map(); // code -> { t, data }
 
-export async function fetchFuturesQuote(code = 'NQ') {
-  const hit = quoteCache.get(code);
-  if (hit && Date.now() - hit.t < QUOTE_TTL) return hit.data;
+export async function fetchFuturesQuote(code = 'NQ', opt = {}) {
+  if (!opt.force) {
+    const hit = quoteCache.get(code);
+    if (hit && Date.now() - hit.t < QUOTE_TTL) return hit.data;
+  }
 
   const m = await fetchGoldMinute(code);
   const pts = m.points;
@@ -106,6 +111,19 @@ export async function fetchFuturesQuote(code = 'NQ') {
   const price = last.price;
   const prevClose = m.prevClose || 0;
   const change = prevClose ? +(price - prevClose).toFixed(4) : 0;
+
+  let time = last.fullTime;
+  if (!time) {
+    let day = m.date;
+    if (day && pts.length > 1 && last.timeLabel < pts[0].timeLabel) {
+      const dt = new Date(day + 'T00:00:00Z');
+      if (!Number.isNaN(dt.getTime())) {
+        dt.setUTCDate(dt.getUTCDate() + 1);
+        day = dt.toISOString().slice(0, 10);
+      }
+    }
+    time = day ? `${day} ${last.timeLabel}` : last.timeLabel;
+  }
 
   const out = {
     id: code,
@@ -124,13 +142,19 @@ export async function fetchFuturesQuote(code = 'NQ') {
     pe: 0,
     floatCap: 0,
     totalCap: 0,
-    // 分时的 timeLabel 只有 "21:42"，补上日期才能被 parseQuoteTime 解析
-    time: m.date ? `${m.date} ${last.timeLabel}` : last.timeLabel,
+    // 分时的 timeLabel 只有 "21:42"，优先使用行内完整时间戳，否则按跨日修正日期
+    time,
     digits: 2,
     suspended: false,
   };
   quoteCache.set(code, { t: Date.now(), data: out });
   return out;
+}
+
+/** 作废外盘期货报价缓存 */
+export function invalidateGoldQuote(code) {
+  if (!code) quoteCache.clear();
+  else quoteCache.delete(code);
 }
 
 /**
@@ -140,7 +164,7 @@ export async function fetchFuturesQuote(code = 'NQ') {
  */
 export async function fetchGoldDaily(code = 'GC', limit = 160) {
   const cb = nextCb();
-  const url = `${JSONP}/var%20${cb}=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=${code}`;
+  const url = `${JSONP}/var%20${cb}=/GlobalFuturesService.getGlobalFuturesDailyKLine?symbol=${encodeURIComponent(code)}`;
   const raw = await jsonpVar(url, cb, 9000);
 
   const rows = Array.isArray(raw) ? raw : (raw && Array.isArray(raw.data) ? raw.data : []);

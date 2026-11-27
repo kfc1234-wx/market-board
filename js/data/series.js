@@ -69,7 +69,7 @@ export async function getMinute(id, opt = {}) {
 
   let data;
   if (isFx(sym)) {
-    const f = await fetchFxQuoteAndMinute(sym.sina || sym.id, { divide: sym.divide });
+    const f = await fetchFxQuoteAndMinute(sym.sina || sym.id, { divide: sym.divide, force: maxAge === 0 });
     data = {
       points: f.points,
       prevClose: f.prevClose,

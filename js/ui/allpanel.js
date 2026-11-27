@@ -79,9 +79,10 @@ export class AllPanel {
 
     // 全屏层挂在 body 上，不归路由管：按系统返回键或改 hash 时要自己收起，
     // 否则会盖住目标页面，看起来像卡死（与 hao 的区间明细页同一处理）
-    window.addEventListener('hashchange', () => {
+    this._onHash = () => {
       if (!this.el.hidden) this.hide();
-    });
+    };
+    window.addEventListener('hashchange', this._onHash);
   }
 
   /**
@@ -181,6 +182,10 @@ export class AllPanel {
 
   destroy() {
     this.io?.disconnect();
+    if (this._onHash) {
+      window.removeEventListener('hashchange', this._onHash);
+      this._onHash = null;
+    }
     this.el.remove();
   }
 }

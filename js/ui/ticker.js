@@ -25,7 +25,7 @@ export function tickTo(el, to, format, duration = 420) {
     return;
   }
 
-  const fromRaw = Number(el.dataset.raw);
+  const fromRaw = el.dataset.raw ? Number(el.dataset.raw) : NaN;
   el.dataset.raw = String(to);
 
   // 首次渲染 / 无动画偏好 / 变化太小 → 直接落值

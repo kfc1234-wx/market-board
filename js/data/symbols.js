@@ -217,8 +217,9 @@ export function inferSymbol(id) {
     const prefix = id.slice(0, 2);
     // 5xxxxx / 15xxxx / 16xxxx / 18xxxx 为场内基金
     const isFund = /^5/.test(code) || /^1[568]/.test(code);
-    // sh000001 与 sz000001 同名不同物：只有沪市 000xxx 才是指数
-    const isIndex = prefix === 'sh' && (/^000/.test(code) || /^950/.test(code));
+    // sh000001 与 sz000001 同名不同物：沪市 000/950 及深市 399 才是指数
+    const isIndex = (prefix === 'sh' && (/^000/.test(code) || /^950/.test(code)))
+      || (prefix === 'sz' && /^399/.test(code));
     return {
       id,
       name: code,

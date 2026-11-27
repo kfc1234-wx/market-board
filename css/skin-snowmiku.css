@@ -152,7 +152,7 @@
 }
 
 /* 卡片右上角一片很淡的雪花，作为「雪落在卡上」的层次 */
-:root[data-skin="snowmiku"] .row::after,
+:root[data-skin="snowmiku"] .row:not(.is-flash)::after,
 :root[data-skin="snowmiku"] .icard::after {
   content: "";
   position: absolute;
@@ -398,6 +398,7 @@
 }
 
 /* 七片：位置、快慢、大小都错开，避免看出同一个节奏 */
+:root[data-skin="snowmiku"] .petals i:nth-child(n+4) { display: block; }
 :root[data-skin="snowmiku"] .petals i:nth-child(1) {
   left: 7%;  width: 13px; height: 13px; animation-duration: 28s; animation-delay: -3s;  opacity: 0;
 }
@@ -462,7 +463,7 @@
   display: block;
   position: fixed;
   right: -16%;
-  bottom: 70px;
+  bottom: calc(70px + var(--sab, 0px));
   width: min(96vw, 400px);
   aspect-ratio: 1 / 1;
   z-index: 2;

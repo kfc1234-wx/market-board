@@ -40,9 +40,11 @@ import { getQuotes } from './quotes.js';
  * 传 page=10001,10000 不会报错，而是静默返回第 1 页 —— 越界页码不会失败，
  * 只会给你重复数据，所以必须靠「本页条数 < 每页条数」判断到底。
  */
-const TABLE_URL = (ts, page, limit) =>
+const TABLE_URL = (ts, page, limit, varName = 'reData') =>
   'https://fund.eastmoney.com/Data/Fund_JJJZ_Data.aspx'
-  + `?t=8&page=${page},${limit}&js=reData&sort=fcode,asc&_=${ts}`;
+  + `?t=8&page=${page},${limit}&js=${encodeURIComponent(varName)}&sort=fcode,asc&_=${ts}`;
+
+let tableSeq = 0;
 
 /**
  * 分片大小。
@@ -428,6 +430,7 @@ function loadTableOnce(page, limit) {
       return;
     }
 
+    const varName = `_reData${++tableSeq}`;
     const s = document.createElement('script');
     let settled = false;
     let timer = 0;
@@ -439,6 +442,7 @@ function loadTableOnce(page, limit) {
       s.onload = null;
       s.onerror = null;
       s.remove();
+      try { delete window[varName]; } catch { window[varName] = undefined; }
       fn(val);
     };
 
@@ -446,14 +450,13 @@ function loadTableOnce(page, limit) {
 
     s.onload = () => {
       let data = null;
-      try { data = window.reData; } catch { data = null; }
-      try { delete window.reData; } catch { window.reData = null; }
+      try { data = window[varName]; } catch { data = null; }
       if (data && Array.isArray(data.datas)) finish(resolve, data.datas);
       else finish(reject, new Error('empty'));
     };
     s.onerror = () => finish(reject, new Error('script error（被拦截或网络不可达）'));
     s.referrerPolicy = 'no-referrer';
-    s.src = TABLE_URL(Date.now(), page, limit);
+    s.src = TABLE_URL(Date.now(), page, limit, varName);
     document.head.appendChild(s);
   });
 }
@@ -516,12 +519,12 @@ export async function getFundInfos(codes, opt = {}) {
   const out = new Map();
   const fresh = !opt.force && Date.now() - (cache.at || 0) < INFO_TTL;
 
-  if (fresh) {
+  if (fresh && Object.keys(cache.map).length > 0) {
     for (const code of codes) {
       const c = cache.map[code];
       if (c) out.set(code, c);
     }
-    if (out.size === codes.length) return out;
+    return out;
   }
 
   let rows;

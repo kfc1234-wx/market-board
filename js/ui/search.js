@@ -154,9 +154,17 @@ export function initSearch(opt) {
     }).catch(() => { /* 价格只是锦上添花 */ });
   };
 
+  const clearState = () => {
+    runSearch.cancel();
+    seq += 1;
+    lastKeyword = '';
+    lastResults = [];
+    renderEmpty();
+  };
+
   const runSearch = debounce(async keyword => {
     const k = (keyword || '').trim();
-    if (!k) { renderEmpty(); return; }
+    if (!k) { clearState(); return; }
     const my = ++seq;
     lastKeyword = k;
     try {
@@ -180,7 +188,7 @@ export function initSearch(opt) {
   clearBtn.addEventListener('click', () => {
     input.value = '';
     clearBtn.hidden = true;
-    renderEmpty();
+    clearState();
     input.focus();
   });
 
@@ -200,7 +208,7 @@ export function initSearch(opt) {
     reset() {
       input.value = '';
       clearBtn.hidden = true;
-      renderEmpty();
+      clearState();
     },
   };
 }

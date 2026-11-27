@@ -93,6 +93,7 @@ export class Detail {
     this.timer = 0;
     this.active = false;
     this.reqSeq = 0;
+    this._pollGen = 0;
     /** K 线十字光标是否正压在图上（此时头部显示历史那根，不被轮询刷回实时） */
     this.hovering = false;
   }
@@ -109,6 +110,7 @@ export class Detail {
     // 而旧 canvas 已被 buildShell 清出 DOM → 图表区空白。
     this.destroyChart();
     this.reqSeq++;
+    this._pollGen++;
     this.buildShell();
     this.root.hidden = false;
     this.root.classList.remove('is-closing');
@@ -125,6 +127,8 @@ export class Detail {
 
   /** 收起覆盖层（路由驱动） */
   hide() {
+    this.reqSeq++;
+    this._pollGen++;
     if (!this.active) {
       this.root.hidden = true;
       return;
@@ -347,7 +351,8 @@ export class Detail {
     const has = q.volume > 0 || q.amount > 0 || q.outer > 0 || q.inner > 0;
     this.volEl.hidden = !has;
     if (!has) return;
-    vol.textContent = q.volume > 0 ? `${fmtVolume(q.volume)}手` : '--';
+    const volUnit = this.sym.market === 'CN' ? '手' : '股';
+    vol.textContent = q.volume > 0 ? `${fmtVolume(q.volume)}${volUnit}` : '--';
     amt.textContent = q.amount > 0 ? fmtBig(q.amount) : '--';
     outer.textContent = q.outer > 0 ? fmtVolume(q.outer) : '--';
     inner.textContent = q.inner > 0 ? fmtVolume(q.inner) : '--';
@@ -394,9 +399,12 @@ export class Detail {
   }
 
   async loadQuote() {
-    const ids = [this.id];
+    const gen = this._pollGen;
+    const id = this.id;
+    const ids = [id];
     const map = await getQuotes(ids, { maxAge: 0 });
-    const q = map.get(this.id);
+    if (!this.active || gen !== this._pollGen || id !== this.id) return;
+    const q = map.get(id);
     if (!q) return;
     this.quote = q;
     this.paintQuote();
@@ -405,7 +413,7 @@ export class Detail {
     if (this.sym.kind === 'stock') this.loadDividend(q);
     if (this.period === 'trend' && this.chart instanceof TrendChart) {
       this.chart.patchLast(q.price);
-    } else if (this.chart instanceof KlineChart) {
+    } else if (this.period === 'day' && this.chart instanceof KlineChart) {
       const st = effectiveState(q, this.sym.market);
       this.chart.syncLast({
         date: quoteDate(q),
@@ -414,8 +422,7 @@ export class Detail {
         price: q.price,
         high: q.high,
         low: q.low,
-        // 日线的量是当日累计值可直接对齐；周/月线是区间累计，今日量不能覆盖
-        volume: this.period === 'day' ? q.volume : 0,
+        volume: q.volume,
       });
     }
   }
@@ -423,9 +430,9 @@ export class Detail {
   /** 个股：异步拉股息率(TTM)，不阻塞报价首屏 */
   async loadDividend(q) {
     if (!this.divEl || !q) return;
-    const seq = this.reqSeq;
+    const gen = this._pollGen;
     const div = await getDividend(this.id, { price: q.price });
-    if (seq !== this.reqSeq || !this.active) return; // 已切走别的标的
+    if (gen !== this._pollGen || !this.active) return; // 已切走别的标的或关闭详情页
     clear(this.divEl);
     if (!div) {
       this.divEl.appendChild(h('span', { text: '股息率(TTM) --' }));
@@ -621,13 +628,16 @@ export class Detail {
 
   schedulePoll() {
     clearTimeout(this.timer);
+    const gen = this._pollGen;
     const loop = async () => {
-      if (!this.active) return;
+      if (!this.active || gen !== this._pollGen) return;
       if (!document.hidden && navigator.onLine) {
         try { await this.loadQuote(); } catch { /* 静默 */ }
       }
+      if (!this.active || gen !== this._pollGen) return;
       const st = this.quote ? effectiveState(this.quote, this.sym.market) : marketState(this.sym.market);
       const gap = st === 'open' || st === 'pre' || st === 'post' ? 5000 : 30000;
+      clearTimeout(this.timer);
       this.timer = setTimeout(loop, gap);
     };
     this.timer = setTimeout(loop, 5000);
@@ -635,8 +645,9 @@ export class Detail {
 
   /** 切换子 tab */
   async showTab(key) {
-    if (this.period === key && this.chart) return;
+    if (this.period === key && (key === 'flow' ? this.flowPanel : this.chart)) return;
     this.period = key;
+    const seq = ++this.reqSeq;
     for (const [k, el] of this.tabEls) el.classList.toggle('is-active', k === key);
 
     // 切走时如果光标还压在旧图上，头部要退回实时
@@ -668,11 +679,10 @@ export class Detail {
     this.bodyEl.appendChild(this.hostEl);
     this.bodyEl.appendChild(this.stateEl);
 
-    const seq = ++this.reqSeq;
     try {
       if (key === 'trend') {
         const data = await getMinute(this.id, { maxAge: 25_000 });
-        if (seq !== this.reqSeq) return;
+        if (!this.active || seq !== this.reqSeq) return;
         if (!data.prevClose && this.quote) fillPrevClose(data, this.quote.prevClose);
         this.hideState();
         this.chart = new TrendChart(this.hostEl, {
@@ -689,7 +699,7 @@ export class Detail {
         });
       } else {
         const bars = await getKline(this.id, key);
-        if (seq !== this.reqSeq) return;
+        if (!this.active || seq !== this.reqSeq) return;
         this.hideState();
         this.chart = new KlineChart(this.hostEl, {
           digits: this._digits(),
@@ -699,7 +709,7 @@ export class Detail {
         this.renderIndicators(bars, key);
       }
     } catch (e) {
-      if (seq !== this.reqSeq) return;
+      if (!this.active || seq !== this.reqSeq) return;
       this.showState(this.errorText(key, e));
     }
   }
@@ -856,5 +866,6 @@ export class Detail {
   /** 主题切换后重绘 */
   repaintTheme() {
     if (this.chart && typeof this.chart.setPalette === 'function') this.chart.setPalette();
+    this.flowPanel?.repaintTheme?.();
   }
 }

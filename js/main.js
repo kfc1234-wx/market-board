@@ -115,7 +115,7 @@ const boot = () => {
       // 未加载的页面没有可重绘的内容，加载时会用当前主题新建，不必管
       const d = registry.detail;
       if (d && d.active) d.repaintTheme();
-      for (const name of ['indices', 'ndx', 'bonds']) {
+      for (const name of ['indices', 'ndx', 'bonds', 'nteam', 'hao']) {
         const inst = registry[name];
         if (!inst) continue;
         if (typeof inst.repaintTheme === 'function') inst.repaintTheme();
@@ -125,10 +125,17 @@ const boot = () => {
   });
 
   // ---------- 路由 ----------
+  let routeSeq = 0;
   const router = createRouter(async route => {
+    const seq = ++routeSeq;
     if (route.name === 'detail') {
-      const d = await ensure('detail');
-      if (d) d.open(route.id);
+      try {
+        const d = await ensure('detail');
+        if (seq !== routeSeq) return;
+        if (d) d.open(route.id);
+      } catch {
+        if (seq === routeSeq) toast('详情页加载失败，检查网络后再试', 2400);
+      }
       return;
     }
     const d = registry.detail;
@@ -298,11 +305,10 @@ const boot = () => {
 
   // ---------- 启动 ----------
   const initial = (location.hash || '').replace(/^#\/?/, '');
-  const first = TAB_NAMES.includes(initial) ? initial : (getPrefs().lastTab || 'board');
+  const first = TAB_NAMES.includes(initial) ? initial : (TAB_NAMES.includes(getPrefs().lastTab) ? getPrefs().lastTab : 'board');
   if (!location.hash) {
-    history.replaceState(null, '', '#' + first);
+    history.replaceState(null, '', '#/' + first);
   }
-  switchTab(TAB_NAMES.includes(initial) ? initial : (TAB_NAMES.includes(first) ? first : 'board'));
   router.start();
   // 注意：不再额外 board.start()——switchTab 已经按当前页决定启停了，
   // 无条件再启一次会让看板在其它页面后台空转轮询。
@@ -351,6 +357,7 @@ function registerSW() {
   const forceSW = new URLSearchParams(location.search).get('sw') === '1';
   if (isLocal && !forceSW) return;
 
+  const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').then(reg => {
     const bar = qs('#update-bar');
     const btn = qs('#update-btn');
@@ -376,7 +383,7 @@ function registerSW() {
 
     let refreshed = false;
     navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (refreshed) return;
+      if (!hadController || refreshed) return;
       refreshed = true;
       location.reload();
     });

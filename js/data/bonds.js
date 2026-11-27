@@ -106,10 +106,11 @@ export async function getYields(opt = {}) {
       for (const key of Object.keys(COLS)) {
         last[key] = null;
         prevOf[key] = null;
+        const allowNeg = key === 'cnSpread' || key === 'usSpread';
         let hit = 0;
         for (let i = history.length - 1; i >= 0 && hit < 2; i--) {
           const v = history[i][key];
-          if (!(Number.isFinite(v) && v > 0)) continue;
+          if (!Number.isFinite(v) || (!allowNeg && v <= 0)) continue;
           if (hit === 0) last[key] = { v, date: history[i].date };
           else prevOf[key] = v;
           hit++;
@@ -152,6 +153,6 @@ export function peekYields() {
  * @returns {number|null}
  */
 export function bp(cur, prev) {
-  if (!Number.isFinite(cur) || !Number.isFinite(prev) || prev <= 0) return null;
+  if (!Number.isFinite(cur) || !Number.isFinite(prev)) return null;
   return (cur - prev) * 100;
 }

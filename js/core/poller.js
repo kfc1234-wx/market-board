@@ -9,6 +9,7 @@
  */
 
 import { getQuotes } from '../data/quotes.js';
+import { getSymbol } from '../data/symbols.js';
 import { anyMarketOpen } from '../market/session.js';
 
 const FAST = 5000;
@@ -31,7 +32,8 @@ export class Poller {
 
     this.timer = 0;
     this.running = false;
-    this.busy = false;
+    this._gen = 0;
+    this._busyGen = 0;
     this.fails = 0;
     this.lastOkAt = 0;
 
@@ -46,6 +48,7 @@ export class Poller {
   start() {
     if (this.running) return;
     this.running = true;
+    this._gen += 1;
     document.addEventListener('visibilitychange', this._onVisibility);
     window.addEventListener('online', this._onOnline);
     window.addEventListener('offline', this._onOffline);
@@ -54,6 +57,7 @@ export class Poller {
 
   stop() {
     this.running = false;
+    this._gen += 1;
     clearTimeout(this.timer);
     this.timer = 0;
     document.removeEventListener('visibilitychange', this._onVisibility);
@@ -80,14 +84,18 @@ export class Poller {
 
   _interval() {
     const ids = this.getIds();
-    const markets = [...new Set(ids.map(id => (id.startsWith('hf_') ? 'CME'
-      : id.startsWith('us') ? 'US' : id.startsWith('hk') ? 'HK' : 'CN')))];
+    const markets = [...new Set(ids.map(id => getSymbol(id).market || 'CN'))];
     return anyMarketOpen(markets) ? FAST : SLOW;
   }
 
   async _tick(force = false) {
-    if (!this.running || this.busy) return;
-    if (document.hidden || !navigator.onLine) {
+    const gen = this._gen;
+    if (!this.running || this._busyGen === gen) return;
+    if (document.hidden) {
+      this._pause();
+      return;
+    }
+    if (!navigator.onLine) {
       this.onState('offline');
       this._schedule(this._interval());
       return;
@@ -99,28 +107,28 @@ export class Poller {
       return;
     }
 
-    this.busy = true;
+    this._busyGen = gen;
     const t0 = performance.now();
     try {
       const quotes = await getQuotes(ids, force ? { maxAge: 0 } : undefined);
+      if (!this.running || gen !== this._gen) return;
       this.fails = 0;
       this.lastOkAt = Date.now();
       this.onData(quotes);
       this.onState('live');
     } catch (e) {
+      if (!this.running || gen !== this._gen) return;
       this.fails += 1;
       this.onError(e);
       this.onState('stale');
     } finally {
-      this.busy = false;
+      if (this._busyGen === gen) this._busyGen = 0;
     }
 
+    if (!this.running || gen !== this._gen) return;
     const cost = performance.now() - t0;
     let base = this._interval();
-    if (!this.fails) {
-      const anyStale = this.lastOkAt && Date.now() - this.lastOkAt > base * 2.5;
-      if (anyStale) this.onState('stale');
-    } else {
+    if (this.fails) {
       base = Math.min(MAX_BACKOFF, Math.max(base, 2000) * Math.pow(2, this.fails - 1));
     }
 

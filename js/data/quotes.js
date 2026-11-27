@@ -12,8 +12,8 @@ import { fetchQuotes } from './sources/tencent.js';
 import { fetchCnbcGlobal } from './sources/cnbcGlobal.js';
 import { fetchFgGlobal } from './sources/fgGlobal.js';
 import { fetchEmGlobal } from './sources/emGlobal.js';
-import { fetchFxQuoteAndMinute } from './sources/sinaFx.js';
-import { fetchFuturesQuote } from './sources/sinaGold.js';
+import { fetchFxQuoteAndMinute, invalidateFx } from './sources/sinaFx.js';
+import { fetchFuturesQuote, invalidateGoldQuote } from './sources/sinaGold.js';
 import { getSymbol } from './symbols.js';
 import { patchCatalogName } from './sources/search.js';
 
@@ -55,6 +55,7 @@ let timer = 0;
 let lastCallAt = 0;
 let lastOk = true;
 let lastError = null;
+let flushChain = Promise.resolve();
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -103,7 +104,13 @@ export function getQuotes(ids, opt = {}) {
   });
 }
 
-async function flush() {
+function flush() {
+  const run = flushChain.then(doFlush, doFlush);
+  flushChain = run.catch(() => {});
+  return run;
+}
+
+async function doFlush() {
   timer = 0;
   const ids = [...pending];
   pending.clear();
@@ -124,6 +131,7 @@ async function flush() {
     if (!sym || !sym.id) continue;
     if (sym.src === 'global') globalItems.push({
       id: sym.id,
+      market: sym.market,
       cnbc: sym.cnbc,
       secid: sym.secid,
       fg: sym.fg,
@@ -135,6 +143,7 @@ async function flush() {
   }
 
   let ok = false;
+  const txUpdated = new Set();
 
   // --- 腾讯（A股 / 港股 / 美股指数 / 期货）---
   try {
@@ -149,6 +158,7 @@ async function flush() {
         const q = quotes[code];
         if (!q || !q.valid) continue;
         cache.set(code, { t: at, data: q });
+        txUpdated.add(code);
         // 用权威名称校正本地目录
         if (q.name) patchCatalogName(code, q.name);
       }
@@ -161,11 +171,11 @@ async function flush() {
   // --- 外盘期货补漏：腾讯没有纳指期货（hf_NQ 返回 none_match），
   // 这类缺失的 hf_ 品种改走新浪期货分时推导报价。
   // 标普期货 hf_ES 腾讯有，不会进这里。
-  const futMissing = txCodes.filter(c => c.startsWith('hf_') && !cache.has(c));
+  const futMissing = txCodes.filter(c => c.startsWith('hf_') && !txUpdated.has(c));
   if (futMissing.length && canTry('sinahf')) {
     try {
       for (const code of futMissing) {
-        const q = await fetchFuturesQuote(code.slice(3));
+        const q = await fetchFuturesQuote(code.slice(3), { force: true });
         cache.set(code, { t: Date.now(), data: { ...q, id: code } });
       }
       markOk('sinahf');
@@ -196,8 +206,10 @@ async function flush() {
       try {
         const rest = await fetchFgGlobal(missing);
         got = { ...got, ...rest };
-        markOk('fg');
-        ok = true;
+        if (Object.keys(rest).length > 0) {
+          markOk('fg');
+          ok = true;
+        }
       } catch (e) {
         lastError = e;
         markFail('fg');
@@ -248,8 +260,18 @@ async function flush() {
 
 /** 作废缓存（下拉刷新用） */
 export function invalidate(ids) {
-  if (!ids) cache.clear();
-  else for (const id of ids) cache.delete(id);
+  if (!ids) {
+    cache.clear();
+    invalidateFx();
+    invalidateGoldQuote();
+    return;
+  }
+  for (const id of ids) {
+    cache.delete(id);
+    const sym = getSymbol(id);
+    if (sym.src === 'sinafx') invalidateFx(sym.sina || sym.id);
+    else if (id.startsWith('hf_')) invalidateGoldQuote(id.slice(3));
+  }
 }
 
 /** 最近一次拉取是否成功 */

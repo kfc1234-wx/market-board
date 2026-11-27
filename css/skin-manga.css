@@ -207,4 +207,4 @@
   background: #FFD84D;
 }
 :root[data-skin="manga"][data-theme="dark"] .tabbar__item.is-active svg { color: #17151F; }
-:root[data-skin="manga"][data-theme="dark"] .tabbar__item.is-active { color: #17151F; }
+:root[data-skin="manga"][data-theme="dark"] .tabbar__item.is-active { color: #FFD84D; }

@@ -29,16 +29,18 @@ function extract(points) {
 function thin(vals, maxN) {
   const n = vals.length;
   if (n <= maxN) return vals;
-  const out = [];
+  if (maxN <= 2) return [vals[0], vals[n - 1]];
+  const out = [vals[0]];
   const step = (n - 1) / (maxN - 1);
-  for (let i = 0; i < maxN; i++) {
+  for (let i = 1; i < maxN - 1; i++) {
     const a = Math.floor(i * step);
-    const b = i === maxN - 1 ? n - 1 : Math.floor((i + 1) * step);
+    const b = Math.floor((i + 1) * step);
     let sum = 0;
     let cnt = 0;
     for (let k = a; k <= b && k < n; k++) { sum += vals[k]; cnt++; }
     out.push(cnt ? sum / cnt : vals[a]);
   }
+  out.push(vals[n - 1]);
   return out;
 }
 
@@ -84,7 +86,11 @@ export function drawSpark(canvas, points, prevClose) {
   // 值域含昨收：这样 0% 那条基准线一定在可视范围内
   let lo = Math.min(base, ...vals);
   let hi = Math.max(base, ...vals);
-  if (!(hi > lo)) { hi = lo + Math.max(Math.abs(lo) * 0.001, 1); }
+  if (!(hi > lo)) {
+    const d = Math.max(Math.abs(lo) * 0.001, 1);
+    lo -= d;
+    hi += d;
+  }
   const pad = (hi - lo) * 0.16;
   lo -= pad;
   hi += pad;
@@ -180,7 +186,8 @@ export function drawRange(canvas, opt) {
     lo -= d; hi += d;
   }
 
-  const padX = 9;
+  const padX = Math.min(9, Math.floor(w / 4));
+  if (w - padX * 2 <= 0) return;
   const trackH = Math.max(5, Math.min(7, h * 0.15));
   const cy = h * 0.46;
   const xOf = v => padX + ((v - lo) / (hi - lo)) * (w - padX * 2);

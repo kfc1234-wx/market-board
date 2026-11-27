@@ -9,8 +9,11 @@
  * 另配一份内置目录，保证断网或远程失败时仍能搜到常见标的。
  */
 
-import { loadScript } from '../http.js';
+import { loadScript, createGate } from '../http.js';
 import { PRESET } from '../symbols.js';
+
+const smartboxGate = createGate(0);
+const sinaGate = createGate(0);
 
 /** 常见标的目录（名称会在拿到真实报价后被权威值覆盖） */
 const CATALOG = [
@@ -122,13 +125,15 @@ function parseSinaSuggest(raw) {
     if (!m) continue;
     const market = m[1] === 'hk' ? 'HK' : 'CN';
     const id = m[1] + m[2];
-    const kind = market === 'CN' && /^[15]/.test(m[2]) ? 'etf' : 'stock';
+    const isIndex = m[1] === 'sz' && /^399/.test(m[2]);
+    const isEtf = market === 'CN' && (/^5/.test(m[2]) || /^1[568]/.test(m[2]));
+    const kind = isIndex ? 'index' : isEtf ? 'etf' : 'stock';
     out.push({
       id,
       name: String(f[4] || f[0] || m[2]).trim(),
       kind,
       market,
-      digits: kind === 'etf' ? 3 : market === 'HK' ? 3 : 2,
+      digits: kind === 'etf' || market === 'HK' ? 3 : 2,
       flow: kind === 'etf' && market === 'CN',
     });
   }
@@ -144,7 +149,7 @@ function localMatch(keyword) {
   const scored = [];
   for (const item of CATALOG) {
     const name = item.name.toLowerCase();
-    const code = item.id.replace(/^[a-z_]+/, '');
+    const code = item.id.replace(/^(sh|sz|hk|us|em_|hf_|fx_)/, '').toLowerCase();
     let score = -1;
     if (code === k) score = 100;
     else if (name === k) score = 95;
@@ -159,21 +164,25 @@ function localMatch(keyword) {
 }
 
 /** 远程：腾讯 smartbox */
-async function remoteSmartbox(keyword) {
-  const url = `https://smartbox.gtimg.cn/s3/?v=2&q=${encodeURIComponent(keyword)}&t=all&c=1&_=${Date.now()}`;
-  await loadScript(url, 6000);
-  const raw = window.v_hint;
-  try { delete window.v_hint; } catch { window.v_hint = undefined; }
-  return parseSmartbox(raw);
+function remoteSmartbox(keyword) {
+  return smartboxGate(async () => {
+    const url = `https://smartbox.gtimg.cn/s3/?v=2&q=${encodeURIComponent(keyword)}&t=all&c=1&_=${Date.now()}`;
+    await loadScript(url, 6000);
+    const raw = window.v_hint;
+    try { delete window.v_hint; } catch { window.v_hint = undefined; }
+    return parseSmartbox(raw);
+  });
 }
 
 /** 远程：新浪 suggest（备用，MIME 更规范） */
-async function remoteSina(keyword) {
-  const url = `https://suggest3.sinajs.cn/suggest/type=&key=${encodeURIComponent(keyword)}&_=${Date.now()}`;
-  await loadScript(url, 6000);
-  const raw = window.suggestvalue;
-  try { delete window.suggestvalue; } catch { window.suggestvalue = undefined; }
-  return parseSinaSuggest(raw);
+function remoteSina(keyword) {
+  return sinaGate(async () => {
+    const url = `https://suggest3.sinajs.cn/suggest/type=&key=${encodeURIComponent(keyword)}&_=${Date.now()}`;
+    await loadScript(url, 6000);
+    const raw = window.suggestvalue;
+    try { delete window.suggestvalue; } catch { window.suggestvalue = undefined; }
+    return parseSinaSuggest(raw);
+  });
 }
 
 /**
@@ -201,16 +210,18 @@ export async function suggest(keyword) {
   // 用户直接输入 6 位代码时，本地合成一条（即便远程无结果也能添加）
   const extras = [];
   if (/^\d{6}$/.test(k)) {
-    const guess = k.startsWith('6') || k.startsWith('5') || k.startsWith('9') ? 'sh' + k
+    const guess = k.startsWith('6') || k.startsWith('5') || k.startsWith('9') || /^11[03]/.test(k) ? 'sh' + k
       : k.startsWith('0') || k.startsWith('3') || k.startsWith('1') ? 'sz' + k : '';
     if (guess && !remote.some(x => x.id === guess) && !local.some(x => x.id === guess)) {
+      const isIndex = guess.startsWith('sz399');
+      const isEtf = /^5/.test(k) || /^1[568]/.test(k);
       extras.push({
         id: guess,
         name: k,
-        kind: /^[15]/.test(k) ? 'etf' : 'stock',
+        kind: isIndex ? 'index' : isEtf ? 'etf' : 'stock',
         market: 'CN',
-        digits: /^[15]/.test(k) ? 3 : 2,
-        flow: /^[15]/.test(k),
+        digits: isEtf ? 3 : 2,
+        flow: isEtf,
       });
     }
   }

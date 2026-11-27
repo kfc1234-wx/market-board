@@ -16,7 +16,7 @@
  *   f15=最高 f16=最低 f17=今开 f18=昨收
  */
 
-import { jsonpVar, getJSON } from '../http.js';
+import { jsonpCallback, getJSON } from '../http.js';
 
 const API = 'https://push2.eastmoney.com/api/qt/ulist.np/get';
 
@@ -47,7 +47,7 @@ async function requestRaw(secids) {
   }
 
   const cb = nextCb();
-  return jsonpVar(`${base}&cb=${cb}`, cb, 6000);
+  return jsonpCallback(`${base}&cb=${cb}`, cb, 6000);
 }
 
 /**

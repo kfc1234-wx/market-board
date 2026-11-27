@@ -87,6 +87,9 @@ async function fetchChunk(codes) {
 
   try {
     const json = await getJSON(url, { timeout: 10000, retries: 1 });
+    if (json && (json.code === 9201 || (json.result === null && json.success === false))) {
+      return new Map();
+    }
     const rows = json?.result?.data;
     if (!Array.isArray(rows)) return null;
 
@@ -122,10 +125,10 @@ async function fetchChunk(codes) {
       const reports = list.map(x => x.report).filter(Boolean).sort();
       const latest = reports[reports.length - 1];
 
-      // 最新一期报告都超过 15 个月还没派现 → 这家近一年其实没分红，
-      // 别拿两年半前的旧派现撑出一个股息率
-      if (latest) {
-        const ageDays = (Date.now() - new Date(latest.replace(/-/g, '/')).getTime()) / 86400000;
+      // 以最新除权日判断近一年是否仍在派现（用报告期会在次次年 4~7 月误杀年报单次分红股）
+      const latestEx = list.map(x => x.ex).filter(Boolean).sort().pop();
+      if (latestEx) {
+        const ageDays = (Date.now() - new Date(latestEx.replace(/-/g, '/')).getTime()) / 86400000;
         if (!Number.isFinite(ageDays) || ageDays > 460) continue;
       }
 

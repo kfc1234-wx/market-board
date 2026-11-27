@@ -40,6 +40,8 @@ export class Indices {
     this.active = false;
     this.startedAt = Date.now();
     this.sparkLoading = false;
+    this._sparkPending = null;
+    this._netState = 'live';
     this.sparkTimer = 0;
     this.unwatch = null;
     // 休市品种默认收起；用户点过「显示全部」后本次会话不再自动收
@@ -49,7 +51,7 @@ export class Indices {
     this.poller = new Poller({
       getIds: () => this.ids,
       onData: map => this.applyQuotes(map),
-      onState: () => this.setStatus(),
+      onState: st => { this._netState = st; this.setStatus(); },
     });
 
     this.build();
@@ -143,12 +145,10 @@ export class Indices {
    */
   hiddenSet() {
     if (this.showAll) return new Set();
-    const byMarket = new Map();
     const out = new Set();
     for (const id of this.ids) {
       const m = getSymbol(id).market;
-      if (!byMarket.has(m)) byMarket.set(m, effectiveState(this.quotes.get(id), m));
-      if (byMarket.get(m) === 'closed') out.add(id);
+      if (effectiveState(this.quotes.get(id), m) === 'closed') out.add(id);
     }
     return out.size >= this.ids.length ? new Set() : out;
   }
@@ -294,8 +294,10 @@ export class Indices {
 
   refreshNow() {
     invalidate();
-    this.sparks.clear();
-    this.repaintSparks();
+    if (!this.sparkLoading) {
+      this.sparks.clear();
+      this.repaintSparks();
+    }
     return Promise.all([this.poller.refreshNow(), this.loadSparks(true)]);
   }
 
@@ -360,6 +362,17 @@ export class Indices {
   setStatus() {
     if (!this.statusEl) return;
 
+    if (this._netState === 'offline') {
+      this.statusEl.textContent = '离线';
+      this.statusEl.dataset.live = '2';
+      return;
+    }
+    if (this._netState === 'stale') {
+      this.statusEl.textContent = '数据延迟';
+      this.statusEl.dataset.live = '2';
+      return;
+    }
+
     // 只统计露在屏上的市场：全盘休市时还报「盘中」会让人以为数据卡了
     const hidden = this.hiddenSet();
     const shown = this.ids.filter(id => !hidden.has(id));
@@ -382,15 +395,16 @@ export class Indices {
   /* ---------------- 图表区 ---------------- */
 
   async loadSparks(force = false) {
-    if (this.sparkLoading) return;
+    if (this.sparkLoading) {
+      this._sparkPending = { force: !!(this._sparkPending?.force || force) };
+      return;
+    }
     this.sparkLoading = true;
 
-    // 收起的休市品种不用拉分时：那条线当天不会再动，拉了也是白花请求
-    const hidden = this.hiddenSet();
-
     try {
-      for (const id of this.ids) {
-        if (!this.active && !force) break;
+      for (const id of this.ids.slice()) {
+        if (!this.active) break;
+        const hidden = this.hiddenSet();
         if (hidden.has(id) && !force) continue;
 
         const cached = this.sparks.get(id);
@@ -399,6 +413,7 @@ export class Indices {
         if (!fresh) {
           try {
             const m = await getMinute(id, { maxAge: force ? 0 : 30_000 });
+            if (!this.active) break;
             this.sparks.set(id, {
               points: m.points,
               prevClose: m.prevClose || 0,
@@ -417,6 +432,11 @@ export class Indices {
       }
     } finally {
       this.sparkLoading = false;
+      const pend = this._sparkPending;
+      this._sparkPending = null;
+      if (pend && this.active) {
+        this.loadSparks(pend.force);
+      }
     }
   }
 
@@ -459,7 +479,9 @@ export class Indices {
     if (Date.now() - this.startedAt < 8000) return;
     for (const node of this.nodes.values()) {
       if (!node.card.classList.contains('is-empty')) continue;
-      if (!node.empty.textContent) node.empty.textContent = '数据源暂不可达';
+      if (!node.empty.textContent || node.empty.textContent === '加载中…') {
+        node.empty.textContent = '数据源暂不可达';
+      }
       node.empty.hidden = false;
     }
   }
@@ -475,6 +497,7 @@ export class Indices {
     this.sparkTimer = setTimeout(async () => {
       if (!this.active) return;
       if (!document.hidden) await this.loadSparks(false);
+      if (!this.active) return;
       this.scheduleSpark();
     }, 62_000);
   }

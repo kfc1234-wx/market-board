@@ -120,6 +120,54 @@ export function jsonpVar(url, name, timeout = 8000) {
   });
 }
 
+/**
+ * 回调型 JSONP：注册 `window[cbName] = data => ...`，适配 `&cb=` 接口
+ * @param {string} url
+ * @param {string} cbName
+ * @param {number} [timeout]
+ */
+export function jsonpCallback(url, cbName, timeout = 8000) {
+  return new Promise((resolve, reject) => {
+    if (typeof document === 'undefined') {
+      reject(new Error('no document'));
+      return;
+    }
+    const script = document.createElement('script');
+    let settled = false;
+    let timer = 0;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      script.onload = null;
+      script.onerror = null;
+      if (script.parentNode) script.parentNode.removeChild(script);
+      try {
+        delete window[cbName];
+      } catch {
+        window[cbName] = undefined;
+      }
+    };
+
+    const finish = (ok, value, err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (ok && value !== undefined && value !== null) resolve(value);
+      else reject(err || new Error('jsonp fail: ' + cbName));
+    };
+
+    window[cbName] = data => finish(true, data);
+    timer = setTimeout(() => finish(false, null, new Error('jsonp timeout: ' + cbName)), timeout);
+    script.onerror = () => finish(false, null, new Error('jsonp error: ' + cbName));
+    script.onload = () => {
+      if (!settled) finish(false, null, new Error('jsonp no callback: ' + cbName));
+    };
+    script.async = true;
+    script.src = url;
+    document.head.appendChild(script);
+  });
+}
+
 /** 注入 <script> 并读取任意全局变量（腾讯行情 GBK 兜底通道用） */
 export function loadScript(url, timeout = 8000) {
   return new Promise((resolve, reject) => {

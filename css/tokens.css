@@ -238,6 +238,12 @@
     --tag-fut-bg: rgba(165, 116, 26, .125);
     --tag-fx-fg: #0C707E;
     --tag-fx-bg: rgba(12, 112, 126, .125);
+    --tag-bond-fg: #8A6A34;
+    --tag-bond-bg: rgba(138, 106, 52, .125);
+    --tag-usbond-fg: #3F6FA8;
+    --tag-usbond-bg: rgba(63, 111, 168, .12);
+    --bond-cn: #A87A26;
+    --bond-us: #3F6FA8;
 
     --shadow-soft: 0 1px 2px rgba(52, 38, 56, .05);
     --shadow-card: 0 1px 2px rgba(52, 38, 56, .045), 0 6px 16px -10px rgba(52, 38, 56, .16);

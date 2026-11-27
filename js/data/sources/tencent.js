@@ -68,9 +68,10 @@ function parseStandard(body, id) {
   const change = num(f[F.change]);
   const pct = num(f[F.pct]);
 
-  // 美股 / 期货的成交额字段不可靠，统一置 0，UI 侧改用成交量
-  const isOverseas = id.startsWith('us');
-  const amount = isOverseas ? 0 : num(f[F.amountWan]) * 1e4;
+  // 美股成交额字段不可靠置 0；港股 f[37] 本身已是港元（非万元），A 股才是万元
+  const isUs = id.startsWith('us');
+  const isHk = id.startsWith('hk');
+  const amount = isUs ? 0 : isHk ? num(f[F.amountWan]) : num(f[F.amountWan]) * 1e4;
 
   const totalCapYi = num(f[F.totalCap]);
 
@@ -133,6 +134,7 @@ function parseFutures(body) {
   const f = body.split(',');
   if (f.length < 13) return { id: '', valid: false };
   const price = num(f[0]);
+  if (!(price > 0)) return { id: '', valid: false };
   const prevClose = num(f[7]);
   const change = prevClose ? +(price - prevClose).toFixed(4) : 0;
   return {
