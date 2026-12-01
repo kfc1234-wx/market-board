@@ -191,6 +191,7 @@ const boot = () => {
         flowNote: qs('#nteam-flownote'),
         statusEl: qs('#nteam-status'),
         editBtn: qs('#nteam-edit'),
+        modeBtn: qs('#nteam-mode'),
         onOpen: id => router.go('/s/' + id),
         onAdd: () => router.go('/search'),
       }),

@@ -341,6 +341,54 @@
     0 16px 30px -18px rgba(0, 0, 0, .90);
 }
 
+/* 国家队追踪 v1.45 · 雪初音昼夜微调（暗色行分割与滚动条细节） */
+:root[data-skin="snowmiku"] .ntb-card,
+:root[data-skin="snowmiku"] .ntd__card {
+  border-radius: 22px;
+  border-color: rgba(57, 197, 187, .28);
+}
+:root[data-skin="snowmiku"] .ntd__bar {
+  background: linear-gradient(180deg, #FFFFFF 0%, #EFFAFF 100%);
+  border-bottom-color: rgba(57, 197, 187, .34);
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntb-card,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__card {
+  border-color: rgba(120, 220, 220, .24);
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__bar {
+  background: linear-gradient(180deg, #17313F 0%, #0E2430 100%);
+  border-bottom-color: rgba(95, 224, 213, .30);
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntb-row:not(:last-child)::after,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__row:not(:last-child)::after {
+  background: rgba(120, 220, 220, .12);
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__row.is-active {
+  background: rgba(95, 224, 213, .14);
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntb-winbtn {
+  background: rgba(95, 224, 213, .16);
+  border-color: rgba(95, 224, 213, .36);
+  color: #8EF0E7;
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntb-chip,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntb-hero__foot,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__kpi,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__scope,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__seg,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__readout {
+  background: rgba(16, 36, 49, .86);
+  border-color: rgba(120, 220, 220, .18);
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__body,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__list {
+  scrollbar-color: rgba(120, 220, 220, .28) transparent;
+}
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__body::-webkit-scrollbar-thumb,
+:root[data-skin="snowmiku"][data-theme="dark"] .ntd__list::-webkit-scrollbar-thumb {
+  background: rgba(120, 220, 220, .28);
+}
+
 
 /* ============================================================
    动态背景 —— 极光 + 飘雪

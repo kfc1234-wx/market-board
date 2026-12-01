@@ -569,3 +569,25 @@ a { color: var(--accent); text-decoration: none; }
   font-size: var(--fs-sm);
   min-height: 44px;
 }
+
+/* 暗色主题统一原生滚动条配色，并给纵向滚动容器提供克制的细滚动条 */
+:root[data-theme="dark"] { color-scheme: dark; }
+.board, .scroll, .ntd__body, .ntd__list {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
+}
+.board::-webkit-scrollbar,
+.scroll::-webkit-scrollbar,
+.ntd__body::-webkit-scrollbar,
+.ntd__list::-webkit-scrollbar { width: 5px; }
+.board::-webkit-scrollbar-track,
+.scroll::-webkit-scrollbar-track,
+.ntd__body::-webkit-scrollbar-track,
+.ntd__list::-webkit-scrollbar-track { background: transparent; }
+.board::-webkit-scrollbar-thumb,
+.scroll::-webkit-scrollbar-thumb,
+.ntd__body::-webkit-scrollbar-thumb,
+.ntd__list::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
